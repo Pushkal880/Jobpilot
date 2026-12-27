@@ -1,0 +1,29 @@
+{
+  "jobs": [
+    {
+      "id": 4567890,
+      "internal_job_id": 1234567,
+      "title": "Software Engineer, Backend",
+      "updated_at": "2026-12-20T10:00:00-05:00",
+      "requisition_id": "REQ-001",
+      "location": {"name": "San Francisco, CA"},
+      "absolute_url": "https://boards.greenhouse.io/testcompany/jobs/4567890",
+      "content": "<div>We are looking for a backend engineer with experience in Python, Rust, and distributed systems. Requirements: 3+ years, AWS, Kubernetes.</div>",
+      "departments": [{"id": 1, "name": "Engineering"}],
+      "offices": [{"id": 1, "name": "San Francisco", "location": "San Francisco, CA"}]
+    },
+    {
+      "id": 4567891,
+      "internal_job_id": 1234568,
+      "title": "Frontend Engineer",
+      "updated_at": "2026-12-19T14:30:00-05:00",
+      "requisition_id": "REQ-002",
+      "location": {"name": "Remote"},
+      "absolute_url": "https://boards.greenhouse.io/testcompany/jobs/4567891",
+      "content": "<div>Join our frontend team. React, TypeScript, and GraphQL experience preferred. Remote-friendly.</div>",
+      "departments": [{"id": 1, "name": "Engineering"}],
+      "offices": [{"id": 2, "name": "Remote", "location": "Remote"}]
+    }
+  ],
+  "meta": {"total": 2}
+}

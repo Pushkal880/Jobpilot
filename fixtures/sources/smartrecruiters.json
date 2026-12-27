@@ -1,0 +1,43 @@
+{
+  "totalFound": 2,
+  "offset": 0,
+  "limit": 100,
+  "content": [
+    {
+      "id": "sr-job-001",
+      "uuid": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "name": "DevOps Engineer",
+      "department": {"id": "dept-1", "label": "Engineering"},
+      "location": {"city": "Bangalore", "region": "Karnataka", "country": "IN", "remote": false},
+      "typeOfEmployment": {"id": "1", "label": "Full-time"},
+      "experienceLevel": {"id": "3", "label": "Mid-Senior level"},
+      "releasedDate": "2026-12-15T12:00:00.000Z",
+      "ref": "https://api.smartrecruiters.com/v1/companies/testcompany/postings/sr-job-001",
+      "company": {"identifier": "testcompany", "name": "Test Company"},
+      "customField": [],
+      "creator": {"name": "Recruiter"},
+      "actions": {"applyOnWeb": {"url": "https://jobs.smartrecruiters.com/TestCompany/sr-job-001-devops-engineer"}},
+      "industry": {"id": "tech", "label": "Technology"},
+      "function": {"id": "eng", "label": "Engineering"},
+      "jobDescription": "Looking for a DevOps engineer. Docker, Kubernetes, Terraform, CI/CD. Must have 3+ years."
+    },
+    {
+      "id": "sr-job-002",
+      "uuid": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+      "name": "QA Automation Engineer",
+      "department": {"id": "dept-2", "label": "Quality"},
+      "location": {"city": "Remote", "region": null, "country": null, "remote": true},
+      "typeOfEmployment": {"id": "1", "label": "Full-time"},
+      "experienceLevel": {"id": "2", "label": "Associate"},
+      "releasedDate": "2026-12-14T10:00:00.000Z",
+      "ref": "https://api.smartrecruiters.com/v1/companies/testcompany/postings/sr-job-002",
+      "company": {"identifier": "testcompany", "name": "Test Company"},
+      "customField": [],
+      "creator": {"name": "Recruiter"},
+      "actions": {"applyOnWeb": {"url": "https://jobs.smartrecruiters.com/TestCompany/sr-job-002-qa-automation-engineer"}},
+      "industry": {"id": "tech", "label": "Technology"},
+      "function": {"id": "qa", "label": "Quality Assurance"},
+      "jobDescription": "Automate tests. Selenium, Cypress, Python or Java. CI/CD pipeline integration."
+    }
+  ]
+}

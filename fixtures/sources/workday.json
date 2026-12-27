@@ -1,0 +1,31 @@
+{
+  "total": 2,
+  "jobPostings": [
+    {
+      "bulletFields": ["Full time", "R-00012345"],
+      "descriptionFields": {
+        "jobDescription": "Join our engineering team. Requirements: Rust, C++, systems programming. 2+ years. No sponsorship available.",
+        "footer": "",
+        "header": ""
+      },
+      "externalPath": "/job/R-00012345",
+      "locationsText": "Hyderabad, India",
+      "postedOn": "Posted 3 Days Ago",
+      "title": "Systems Software Engineer",
+      "titleText": "Systems Software Engineer"
+    },
+    {
+      "bulletFields": ["Full time", "R-00012346"],
+      "descriptionFields": {
+        "jobDescription": "Cloud infrastructure role. AWS, Terraform, Kubernetes, Python. Must be authorized to work in India.",
+        "footer": "",
+        "header": ""
+      },
+      "externalPath": "/job/R-00012346",
+      "locationsText": "Bangalore, India",
+      "postedOn": "Posted Today",
+      "title": "Cloud Engineer, New Grad",
+      "titleText": "Cloud Engineer, New Grad"
+    }
+  ]
+}

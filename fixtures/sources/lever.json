@@ -1,0 +1,41 @@
+[
+  {
+    "id": "abc12345-6789-0abc-def0-123456789abc",
+    "text": "Senior Data Engineer",
+    "categories": {
+      "commitment": "Full-time",
+      "department": "Data Platform",
+      "level": "Senior",
+      "location": "New York, NY",
+      "team": "Data Platform"
+    },
+    "description": "<div>We need a Senior Data Engineer to build our data pipelines. Spark, Kafka, Python, SQL required. 5+ years.</div>",
+    "descriptionPlain": "We need a Senior Data Engineer to build our data pipelines. Spark, Kafka, Python, SQL required. 5+ years.",
+    "lists": [
+      {"text": "Requirements", "content": "<li>5+ years experience</li><li>Spark, Kafka</li><li>Python, SQL</li>"},
+      {"text": "Nice to have", "content": "<li>Rust experience</li><li>Kubernetes</li>"}
+    ],
+    "hostedUrl": "https://jobs.lever.co/testcompany/abc12345-6789-0abc-def0-123456789abc",
+    "applyUrl": "https://jobs.lever.co/testcompany/abc12345-6789-0abc-def0-123456789abc/apply",
+    "createdAt": 1734624000000,
+    "workplaceType": "onSite"
+  },
+  {
+    "id": "def12345-6789-0abc-def0-123456789def",
+    "text": "Machine Learning Engineer",
+    "categories": {
+      "commitment": "Full-time",
+      "department": "AI/ML",
+      "level": "",
+      "location": "Remote",
+      "team": "AI/ML"
+    },
+    "description": "<div>Build ML models for production. TensorFlow, PyTorch, Python. MLOps experience a plus.</div>",
+    "descriptionPlain": "Build ML models for production. TensorFlow, PyTorch, Python. MLOps experience a plus.",
+    "lists": [],
+    "hostedUrl": "https://jobs.lever.co/testcompany/def12345-6789-0abc-def0-123456789def",
+    "applyUrl": "https://jobs.lever.co/testcompany/def12345-6789-0abc-def0-123456789def/apply",
+    "createdAt": 1734537600000,
+    "workplaceType": "remote"
+  }
+]

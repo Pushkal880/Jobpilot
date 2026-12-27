@@ -1,0 +1,9 @@
+{
+  "name": "com.jobpilot.host",
+  "description": "JobPilot Native Messaging Host — bridges Chrome companion to the Tauri desktop app via Windows Named Pipe",
+  "path": "PLACEHOLDER_WILL_BE_SET_BY_REGISTER_SCRIPT",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://PLACEHOLDER_EXTENSION_ID/"
+  ]
+}

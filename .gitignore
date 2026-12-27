@@ -1,0 +1,39 @@
+# Rust build output
+target/
+
+# Node / pnpm
+node_modules/
+apps/desktop/dist/
+
+# SQLite databases (never commit user data)
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+
+# Secrets and env files
+.env
+.env.*
+!.env.example
+
+# Tauri bundle outputs
+apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/WixTools/
+
+# Recovery backups (must never be committed)
+*.jpvault
+
+# PDFium binary (downloaded manually per platform)
+apps/desktop/src-tauri/resources/pdfium.dll
+
+# OS cruft
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# VS Code local settings
+.vscode/settings.json
+.vscode/launch.json
+
+# pnpm lock is committed; individual workspace .gitignore files are kept

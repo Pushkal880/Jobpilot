@@ -1,0 +1,32 @@
+{
+  "jobs": [
+    {
+      "id": "ashby-job-001",
+      "title": "Platform Engineer",
+      "departmentName": "Infrastructure",
+      "teamName": "Platform",
+      "locationName": "San Francisco, CA",
+      "employmentType": "FullTime",
+      "isRemote": false,
+      "descriptionHtml": "<p>Build and maintain our cloud infrastructure. Terraform, AWS, Kubernetes, Go required.</p>",
+      "descriptionPlain": "Build and maintain our cloud infrastructure. Terraform, AWS, Kubernetes, Go required.",
+      "publishedDate": "2026-12-18T00:00:00.000Z",
+      "jobUrl": "https://jobs.ashbyhq.com/testcompany/ashby-job-001",
+      "applyUrl": "https://jobs.ashbyhq.com/testcompany/ashby-job-001/application"
+    },
+    {
+      "id": "ashby-job-002",
+      "title": "Full Stack Engineer, New Grad",
+      "departmentName": "Engineering",
+      "teamName": "Product",
+      "locationName": "Remote (US)",
+      "employmentType": "FullTime",
+      "isRemote": true,
+      "descriptionHtml": "<p>New grad opportunity. TypeScript, React, Node.js, PostgreSQL. Entry-level position.</p>",
+      "descriptionPlain": "New grad opportunity. TypeScript, React, Node.js, PostgreSQL. Entry-level position.",
+      "publishedDate": "2026-12-17T00:00:00.000Z",
+      "jobUrl": "https://jobs.ashbyhq.com/testcompany/ashby-job-002",
+      "applyUrl": "https://jobs.ashbyhq.com/testcompany/ashby-job-002/application"
+    }
+  ]
+}

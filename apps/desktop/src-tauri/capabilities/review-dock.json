@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "review-dock",
+  "description": "Least-privilege capability for the always-on-top Review Dock window",
+  "windows": ["review-dock"],
+  "permissions": [
+    "core:default",
+    "opener:default"
+  ]
+}
