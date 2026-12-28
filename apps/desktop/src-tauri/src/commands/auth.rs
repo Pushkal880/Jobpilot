@@ -26,9 +26,14 @@ fn state_label(state: VaultState) -> &'static str {
 }
 
 pub async fn auth_status_impl(state: &AppState) -> Result<AuthStatus, CoreError> {
-    let user = repo::get_user(&state.pool).await.map_err(|_| CoreError::CryptoFailure)?;
+    let user = repo::get_user(&state.pool)
+        .await
+        .map_err(|_| CoreError::CryptoFailure)?;
     let session = state.session.read().await;
-    Ok(AuthStatus { state: state_label(session.state()).to_string(), has_user: user.is_some() })
+    Ok(AuthStatus {
+        state: state_label(session.state()).to_string(),
+        has_user: user.is_some(),
+    })
 }
 
 #[tauri::command]
@@ -40,7 +45,11 @@ pub async fn auth_status(state: State<'_, AppState>) -> Result<AuthStatus, CoreE
 /// generate and wrap a fresh DEK, store the wrapped DEK in the OS keyring, and record only
 /// non-secret vault metadata (salt, nonce) in SQLite.
 pub async fn auth_sign_up_impl(state: &AppState, passphrase: String) -> Result<(), CoreError> {
-    if repo::get_user(&state.pool).await.map_err(|_| CoreError::CryptoFailure)?.is_some() {
+    if repo::get_user(&state.pool)
+        .await
+        .map_err(|_| CoreError::CryptoFailure)?
+        .is_some()
+    {
         return Err(CoreError::InvalidInput);
     }
     if passphrase.len() < 8 {
@@ -50,7 +59,9 @@ pub async fn auth_sign_up_impl(state: &AppState, passphrase: String) -> Result<(
 
     let user_id = uuid::Uuid::new_v4().to_string();
     let password_hash = crypto::hash_passphrase(&passphrase)?;
-    repo::create_user(&state.pool, &user_id, &password_hash, None).await.map_err(|_| CoreError::CryptoFailure)?;
+    repo::create_user(&state.pool, &user_id, &password_hash, None)
+        .await
+        .map_err(|_| CoreError::CryptoFailure)?;
 
     let salt = crypto::generate_salt();
     let kek = crypto::derive_kek(&passphrase, &salt)?;
@@ -59,9 +70,15 @@ pub async fn auth_sign_up_impl(state: &AppState, passphrase: String) -> Result<(
 
     os_keyring::store_wrapped_dek(&wrapped)?;
     let vault_metadata_id = uuid::Uuid::new_v4().to_string();
-    repo::create_vault_metadata(&state.pool, &vault_metadata_id, &user_id, &salt, &wrapped.nonce)
-        .await
-        .map_err(|_| CoreError::CryptoFailure)?;
+    repo::create_vault_metadata(
+        &state.pool,
+        &vault_metadata_id,
+        &user_id,
+        &salt,
+        &wrapped.nonce,
+    )
+    .await
+    .map_err(|_| CoreError::CryptoFailure)?;
 
     let mut session = state.session.write().await;
     session.unlock(dek);
@@ -76,8 +93,10 @@ pub async fn auth_sign_up(state: State<'_, AppState>, passphrase: String) -> Res
 /// Unlock the vault. Deriving the wrong KEK causes `unwrap_dek` to fail closed via the
 /// AES-GCM authentication tag check — there is no separate, weaker verification path.
 pub async fn auth_unlock_impl(state: &AppState, passphrase: String) -> Result<(), CoreError> {
-    let user =
-        repo::get_user(&state.pool).await.map_err(|_| CoreError::CryptoFailure)?.ok_or(CoreError::InvalidInput)?;
+    let user = repo::get_user(&state.pool)
+        .await
+        .map_err(|_| CoreError::CryptoFailure)?
+        .ok_or(CoreError::InvalidInput)?;
     let metadata = repo::get_vault_metadata(&state.pool, &user.id)
         .await
         .map_err(|_| CoreError::CryptoFailure)?
@@ -100,6 +119,10 @@ pub async fn auth_unlock(state: State<'_, AppState>, passphrase: String) -> Resu
 }
 
 pub async fn auth_lock_impl(state: &AppState) -> Result<(), CoreError> {
+    // Revoke companion authorization before locking the vault so the extension
+    // receives an abort notification and cannot issue further commands.
+    state.pipe_server.revoke_companion().await;
+
     let mut session = state.session.write().await;
     session.lock();
     Ok(())
@@ -112,9 +135,14 @@ pub async fn auth_lock(state: State<'_, AppState>) -> Result<(), CoreError> {
 
 /// Export a password-protected `.jpvault` recovery backup containing only already-wrapped
 /// (still-encrypted) material — never a raw DEK or the master passphrase.
-pub async fn vault_export_backup_impl(state: &AppState, backup_passphrase: String) -> Result<Vec<u8>, CoreError> {
-    let user =
-        repo::get_user(&state.pool).await.map_err(|_| CoreError::CryptoFailure)?.ok_or(CoreError::InvalidInput)?;
+pub async fn vault_export_backup_impl(
+    state: &AppState,
+    backup_passphrase: String,
+) -> Result<Vec<u8>, CoreError> {
+    let user = repo::get_user(&state.pool)
+        .await
+        .map_err(|_| CoreError::CryptoFailure)?
+        .ok_or(CoreError::InvalidInput)?;
     let metadata = repo::get_vault_metadata(&state.pool, &user.id)
         .await
         .map_err(|_| CoreError::CryptoFailure)?
@@ -150,17 +178,26 @@ pub async fn vault_import_backup_impl(
     file_bytes: Vec<u8>,
     backup_passphrase: String,
 ) -> Result<(), CoreError> {
-    let user =
-        repo::get_user(&state.pool).await.map_err(|_| CoreError::CryptoFailure)?.ok_or(CoreError::InvalidInput)?;
+    let user = repo::get_user(&state.pool)
+        .await
+        .map_err(|_| CoreError::CryptoFailure)?
+        .ok_or(CoreError::InvalidInput)?;
 
     let payload = recovery::import_backup(&file_bytes, &SecretString::from(backup_passphrase))?;
 
-    repo::update_vault_metadata_salt_nonce(&state.pool, &user.id, &payload.kek_salt, &payload.wrapped_dek_nonce)
-        .await
-        .map_err(|_| CoreError::CryptoFailure)?;
+    repo::update_vault_metadata_salt_nonce(
+        &state.pool,
+        &user.id,
+        &payload.kek_salt,
+        &payload.wrapped_dek_nonce,
+    )
+    .await
+    .map_err(|_| CoreError::CryptoFailure)?;
 
-    let wrapped =
-        crypto::EncryptedBlob { ciphertext: payload.wrapped_dek_ciphertext, nonce: payload.wrapped_dek_nonce };
+    let wrapped = crypto::EncryptedBlob {
+        ciphertext: payload.wrapped_dek_ciphertext,
+        nonce: payload.wrapped_dek_nonce,
+    };
     os_keyring::store_wrapped_dek(&wrapped)?;
 
     let mut session = state.session.write().await;
@@ -200,7 +237,9 @@ mod tests {
         let _guard = KEYRING_TEST_LOCK.lock().unwrap();
         let state = test_state().await;
 
-        auth_sign_up_impl(&state, "correct horse battery staple".to_string()).await.unwrap();
+        auth_sign_up_impl(&state, "correct horse battery staple".to_string())
+            .await
+            .unwrap();
         let status = auth_status_impl(&state).await.unwrap();
         assert_eq!(status.state, "unlocked");
         assert!(status.has_user);
@@ -232,7 +271,9 @@ mod tests {
         let _guard = KEYRING_TEST_LOCK.lock().unwrap();
         let state = test_state().await;
 
-        auth_sign_up_impl(&state, "correct horse battery staple".to_string()).await.unwrap();
+        auth_sign_up_impl(&state, "correct horse battery staple".to_string())
+            .await
+            .unwrap();
         auth_lock_impl(&state).await.unwrap();
 
         let result = auth_unlock_impl(&state, "totally wrong".to_string()).await;
@@ -251,7 +292,9 @@ mod tests {
 
         auth_sign_up_impl(&state, passphrase.clone()).await.unwrap();
 
-        let backup_bytes = vault_export_backup_impl(&state, backup_passphrase.clone()).await.unwrap();
+        let backup_bytes = vault_export_backup_impl(&state, backup_passphrase.clone())
+            .await
+            .unwrap();
         // The backup file is opaque ciphertext: neither the master nor backup passphrase,
         // nor the raw DEK, may appear in it.
         let backup_text_lossy = String::from_utf8_lossy(&backup_bytes);
@@ -259,7 +302,9 @@ mod tests {
         assert!(!backup_text_lossy.contains(&backup_passphrase));
 
         auth_lock_impl(&state).await.unwrap();
-        vault_import_backup_impl(&state, backup_bytes, backup_passphrase).await.unwrap();
+        vault_import_backup_impl(&state, backup_bytes, backup_passphrase)
+            .await
+            .unwrap();
         assert_eq!(auth_status_impl(&state).await.unwrap().state, "locked");
 
         auth_unlock_impl(&state, passphrase).await.unwrap();
@@ -275,9 +320,12 @@ mod tests {
         let passphrase = "correct horse battery staple".to_string();
 
         auth_sign_up_impl(&state, passphrase).await.unwrap();
-        let backup_bytes = vault_export_backup_impl(&state, "backup-pass".to_string()).await.unwrap();
+        let backup_bytes = vault_export_backup_impl(&state, "backup-pass".to_string())
+            .await
+            .unwrap();
 
-        let result = vault_import_backup_impl(&state, backup_bytes, "wrong-backup-pass".to_string()).await;
+        let result =
+            vault_import_backup_impl(&state, backup_bytes, "wrong-backup-pass".to_string()).await;
         assert!(result.is_err());
 
         let _ = crate::vault::os_keyring::delete_wrapped_dek();

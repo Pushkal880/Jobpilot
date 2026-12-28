@@ -16,7 +16,8 @@ fn entry() -> Result<Entry, CoreError> {
 /// --workspace` ran, locking them out of their own vault. Tests get an isolated entry name.
 #[cfg(test)]
 fn entry() -> Result<Entry, CoreError> {
-    Entry::new(SERVICE, "vault_dek_TEST_ONLY_DO_NOT_USE_IN_PROD").map_err(|_| CoreError::CryptoFailure)
+    Entry::new(SERVICE, "vault_dek_TEST_ONLY_DO_NOT_USE_IN_PROD")
+        .map_err(|_| CoreError::CryptoFailure)
 }
 
 /// Serialize a wrapped-DEK blob as `nonce || ciphertext` for storage in a single
@@ -34,14 +35,19 @@ fn deserialize(bytes: &[u8]) -> Result<EncryptedBlob, CoreError> {
     }
     let mut nonce = [0u8; NONCE_LEN];
     nonce.copy_from_slice(&bytes[..NONCE_LEN]);
-    Ok(EncryptedBlob { ciphertext: bytes[NONCE_LEN..].to_vec(), nonce })
+    Ok(EncryptedBlob {
+        ciphertext: bytes[NONCE_LEN..].to_vec(),
+        nonce,
+    })
 }
 
 /// Store the wrapped DEK in the OS keyring (Windows Credential Manager via `keyring`'s
 /// native backend). No other secret is ever written here.
 pub fn store_wrapped_dek(blob: &EncryptedBlob) -> Result<(), CoreError> {
     let entry = entry()?;
-    entry.set_secret(&serialize(blob)).map_err(|_| CoreError::CryptoFailure)
+    entry
+        .set_secret(&serialize(blob))
+        .map_err(|_| CoreError::CryptoFailure)
 }
 
 /// Retrieve the wrapped DEK from the OS keyring.
@@ -54,7 +60,9 @@ pub fn load_wrapped_dek() -> Result<EncryptedBlob, CoreError> {
 /// Remove the wrapped DEK from the OS keyring (used by recovery/reset flows).
 pub fn delete_wrapped_dek() -> Result<(), CoreError> {
     let entry = entry()?;
-    entry.delete_credential().map_err(|_| CoreError::CryptoFailure)
+    entry
+        .delete_credential()
+        .map_err(|_| CoreError::CryptoFailure)
 }
 
 #[cfg(test)]

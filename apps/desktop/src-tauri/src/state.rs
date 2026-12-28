@@ -5,7 +5,7 @@ use tokio::sync::RwLock;
 
 use crate::commands::dock::DockSessionInfo;
 use crate::native_host::pipe_server::PipeServerState;
-use crate::vault::session::{new_shared_session, SharedVaultSession, VaultState};
+use crate::vault::session::{SharedVaultSession, VaultState, new_shared_session};
 
 /// The in-memory binding of the currently open Review Dock to one job, one application,
 /// one selected resume variant, and one Context Pack. Cleared on `close_review_dock` and
@@ -22,7 +22,11 @@ pub struct AppState {
 
 impl AppState {
     pub async fn new(pool: SqlitePool, has_user: bool) -> Self {
-        let initial_state = if has_user { VaultState::Locked } else { VaultState::FirstRun };
+        let initial_state = if has_user {
+            VaultState::Locked
+        } else {
+            VaultState::FirstRun
+        };
         Self {
             pool,
             session: new_shared_session(initial_state),

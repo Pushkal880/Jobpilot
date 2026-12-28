@@ -49,10 +49,12 @@ pub struct SyncResultDto {
 // --- impl functions (testable without tauri::State) ---
 
 pub async fn companies_list_impl(pool: &SqlitePool) -> Result<Vec<CompanyListItem>, CoreError> {
-    let rows = sqlx::query("SELECT id, name, ats_kind, canonical_careers_origin, enabled FROM companies ORDER BY name")
-        .fetch_all(pool)
-        .await
-        .map_err(|_| CoreError::CryptoFailure)?;
+    let rows = sqlx::query(
+        "SELECT id, name, ats_kind, canonical_careers_origin, enabled FROM companies ORDER BY name",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|_| CoreError::CryptoFailure)?;
 
     Ok(rows
         .into_iter()
@@ -168,8 +170,7 @@ pub async fn jobs_list_impl(
         .into_iter()
         .map(|r| {
             let reasons_json: String = r.get("match_reasons_json");
-            let reasons: Vec<String> =
-                serde_json::from_str(&reasons_json).unwrap_or_default();
+            let reasons: Vec<String> = serde_json::from_str(&reasons_json).unwrap_or_default();
             let remote_int: i32 = r.get("remote");
             JobListItem {
                 job_id: r.get("job_id"),

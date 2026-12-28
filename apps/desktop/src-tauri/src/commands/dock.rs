@@ -178,7 +178,11 @@ pub async fn open_verified_application_impl(
         ));
     }
 
-    let host_status = if allowlisted { "verified_before_open" } else { "user_confirmed_unverified" };
+    let host_status = if allowlisted {
+        "verified_before_open"
+    } else {
+        "user_confirmed_unverified"
+    };
 
     let application_id = uuid::Uuid::new_v4().to_string();
     let context_pack_json = serde_json::to_string(&context_pack).unwrap_or_else(|_| "{}".into());
@@ -216,7 +220,12 @@ pub async fn open_verified_application_impl(
     };
 
     Ok((
-        OpenDockResult { opened: true, needs_confirmation: false, pending_host: None, session: Some(session) },
+        OpenDockResult {
+            opened: true,
+            needs_confirmation: false,
+            pending_host: None,
+            session: Some(session),
+        },
         Some(cleaned_url),
     ))
 }
@@ -255,7 +264,9 @@ pub async fn open_verified_application(
 
     if let (Some(url), Some(session)) = (url_to_open, result.session.clone()) {
         use tauri_plugin_opener::OpenerExt;
-        app.opener().open_url(url, None::<&str>).map_err(|_| CoreError::InvalidInput)?;
+        app.opener()
+            .open_url(url, None::<&str>)
+            .map_err(|_| CoreError::InvalidInput)?;
 
         {
             let mut guard = state.dock_session.write().await;
@@ -274,7 +285,10 @@ pub async fn open_verified_application(
 /// Hides the review dock window and clears the in-memory dock session binding. The
 /// persisted `applications` row is left untouched — only the live session ends.
 #[tauri::command]
-pub async fn close_review_dock(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), CoreError> {
+pub async fn close_review_dock(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), CoreError> {
     {
         let mut guard = state.dock_session.write().await;
         *guard = None;
@@ -288,7 +302,10 @@ pub async fn close_review_dock(app: tauri::AppHandle, state: State<'_, AppState>
 /// The dock's persistent red Stop/Lock control: closes the dock, clears the active
 /// application session, and locks the vault — a single action that leaves nothing open.
 #[tauri::command]
-pub async fn global_abort_session(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), CoreError> {
+pub async fn global_abort_session(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), CoreError> {
     {
         let mut guard = state.dock_session.write().await;
         *guard = None;
@@ -303,7 +320,9 @@ pub async fn global_abort_session(app: tauri::AppHandle, state: State<'_, AppSta
 /// currently bound to, since window-local React/Zustand state isn't shared across
 /// Tauri webviews.
 #[tauri::command]
-pub async fn dock_get_session(state: State<'_, AppState>) -> Result<Option<DockSessionInfo>, CoreError> {
+pub async fn dock_get_session(
+    state: State<'_, AppState>,
+) -> Result<Option<DockSessionInfo>, CoreError> {
     Ok(state.dock_session.read().await.clone())
 }
 
@@ -316,7 +335,14 @@ pub async fn dock_update_application_status(
     application_id: String,
     new_status: String,
 ) -> Result<(), CoreError> {
-    const VALID: &[&str] = &["in_progress", "submitted", "interviewing", "offer", "rejected", "withdrawn"];
+    const VALID: &[&str] = &[
+        "in_progress",
+        "submitted",
+        "interviewing",
+        "offer",
+        "rejected",
+        "withdrawn",
+    ];
     if !VALID.contains(&new_status.as_str()) {
         return Err(CoreError::InvalidInput);
     }
@@ -378,14 +404,16 @@ mod tests {
         .await
         .unwrap();
 
-        sqlx::query("INSERT INTO job_deliveries (id, job_id, identity_key, state) VALUES (?, ?, ?, ?)")
-            .bind(uuid::Uuid::new_v4().to_string())
-            .bind(&job_id)
-            .bind(uuid::Uuid::new_v4().to_string())
-            .bind(delivery_state)
-            .execute(pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO job_deliveries (id, job_id, identity_key, state) VALUES (?, ?, ?, ?)",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&job_id)
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(delivery_state)
+        .execute(pool)
+        .await
+        .unwrap();
 
         job_id
     }
@@ -417,9 +445,15 @@ mod tests {
         let session = result.session.unwrap();
         assert_eq!(session.host_status, "verified_before_open");
         assert_eq!(session.verified_host, "visa.wd1.myworkdayjobs.com");
-        assert!(url.unwrap().starts_with("https://visa.wd1.myworkdayjobs.com"));
+        assert!(
+            url.unwrap()
+                .starts_with("https://visa.wd1.myworkdayjobs.com")
+        );
 
-        let app_row = repo::get_application_by_job_id(&pool, &job_id).await.unwrap().unwrap();
+        let app_row = repo::get_application_by_job_id(&pool, &job_id)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(app_row.host_status, "verified_before_open");
         assert_eq!(app_row.resume_variant_id.as_deref(), Some("resume-1"));
     }
@@ -484,14 +518,9 @@ mod tests {
         )
         .await;
 
-        let result = open_verified_application_impl(
-            &pool,
-            &job_id,
-            None,
-            ContextPackInput::default(),
-            true,
-        )
-        .await;
+        let result =
+            open_verified_application_impl(&pool, &job_id, None, ContextPackInput::default(), true)
+                .await;
 
         assert_eq!(result.unwrap_err(), CoreError::OriginBlocked);
     }
@@ -520,19 +549,22 @@ mod tests {
         .unwrap();
         assert!(!first.opened);
         assert!(first.needs_confirmation);
-        assert_eq!(first.pending_host.as_deref(), Some("careers.not-the-declared-domain.example"));
+        assert_eq!(
+            first.pending_host.as_deref(),
+            Some("careers.not-the-declared-domain.example")
+        );
         assert!(url.is_none());
-        assert!(repo::get_application_by_job_id(&pool, &job_id).await.unwrap().is_none());
+        assert!(
+            repo::get_application_by_job_id(&pool, &job_id)
+                .await
+                .unwrap()
+                .is_none()
+        );
 
-        let (second, url2) = open_verified_application_impl(
-            &pool,
-            &job_id,
-            None,
-            ContextPackInput::default(),
-            true,
-        )
-        .await
-        .unwrap();
+        let (second, url2) =
+            open_verified_application_impl(&pool, &job_id, None, ContextPackInput::default(), true)
+                .await
+                .unwrap();
         assert!(second.opened);
         let session = second.session.unwrap();
         assert_eq!(session.host_status, "user_confirmed_unverified");

@@ -5,8 +5,8 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::adapter::{
-    make_normalized_job, strip_html_tags, AdapterError, AdapterStatus, CompatibilityEntry,
-    FetchResult, JobSourceAdapter,
+    AdapterError, AdapterStatus, CompatibilityEntry, FetchResult, JobSourceAdapter,
+    make_normalized_job, strip_html_tags,
 };
 
 pub struct GreenhouseAdapter;
@@ -51,9 +51,7 @@ impl JobSourceAdapter for GreenhouseAdapter {
             endpoint_version: "v1".into(),
             last_fixture_update: "2026-12-24".into(),
             status: AdapterStatus::Supported,
-            known_limitations: vec![
-                "Some boards may require pagination for >500 jobs".into(),
-            ],
+            known_limitations: vec!["Some boards may require pagination for >500 jobs".into()],
         }
     }
 
@@ -64,9 +62,8 @@ impl JobSourceAdapter for GreenhouseAdapter {
         board_token: &str,
         _base_url: Option<&str>,
     ) -> Result<FetchResult, AdapterError> {
-        let url = format!(
-            "https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs?content=true"
-        );
+        let url =
+            format!("https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs?content=true");
 
         let resp = client
             .get(&url)
@@ -142,9 +139,12 @@ impl JobSourceAdapter for GreenhouseAdapter {
     }
 }
 
-pub fn parse_greenhouse_fixture(json: &str, company_id: Uuid) -> Result<Vec<job_core::models::job::NormalizedJob>, AdapterError> {
-    let body: GhResponse = serde_json::from_str(json)
-        .map_err(|e| AdapterError::ParseError(e.to_string()))?;
+pub fn parse_greenhouse_fixture(
+    json: &str,
+    company_id: Uuid,
+) -> Result<Vec<job_core::models::job::NormalizedJob>, AdapterError> {
+    let body: GhResponse =
+        serde_json::from_str(json).map_err(|e| AdapterError::ParseError(e.to_string()))?;
 
     Ok(body
         .jobs

@@ -5,8 +5,8 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::adapter::{
-    make_normalized_job, AdapterError, AdapterStatus, CompatibilityEntry, FetchResult,
-    JobSourceAdapter,
+    AdapterError, AdapterStatus, CompatibilityEntry, FetchResult, JobSourceAdapter,
+    make_normalized_job,
 };
 
 pub struct SmartRecruitersAdapter;
@@ -84,9 +84,7 @@ impl JobSourceAdapter for SmartRecruitersAdapter {
         board_token: &str,
         _base_url: Option<&str>,
     ) -> Result<FetchResult, AdapterError> {
-        let url = format!(
-            "https://api.smartrecruiters.com/v1/companies/{board_token}/postings"
-        );
+        let url = format!("https://api.smartrecruiters.com/v1/companies/{board_token}/postings");
 
         let resp = client
             .get(&url)
@@ -148,11 +146,7 @@ fn normalize_sr(j: SrJob, company_id: Uuid) -> job_core::models::job::Normalized
         .released_date
         .and_then(|d| DateTime::parse_from_rfc3339(&d).ok())
         .map(|dt| dt.with_timezone(&chrono::Utc));
-    let apply_url = j
-        .actions
-        .apply_on_web
-        .map(|a| a.url)
-        .unwrap_or_default();
+    let apply_url = j.actions.apply_on_web.map(|a| a.url).unwrap_or_default();
     let source_url = j.ref_url.unwrap_or_default();
     let description = j.job_description.unwrap_or_default();
 
@@ -172,10 +166,17 @@ fn normalize_sr(j: SrJob, company_id: Uuid) -> job_core::models::job::Normalized
     )
 }
 
-pub fn parse_smartrecruiters_fixture(json: &str, company_id: Uuid) -> Result<Vec<job_core::models::job::NormalizedJob>, AdapterError> {
-    let body: SrResponse = serde_json::from_str(json)
-        .map_err(|e| AdapterError::ParseError(e.to_string()))?;
-    Ok(body.content.into_iter().map(|j| normalize_sr(j, company_id)).collect())
+pub fn parse_smartrecruiters_fixture(
+    json: &str,
+    company_id: Uuid,
+) -> Result<Vec<job_core::models::job::NormalizedJob>, AdapterError> {
+    let body: SrResponse =
+        serde_json::from_str(json).map_err(|e| AdapterError::ParseError(e.to_string()))?;
+    Ok(body
+        .content
+        .into_iter()
+        .map(|j| normalize_sr(j, company_id))
+        .collect())
 }
 
 #[cfg(test)]

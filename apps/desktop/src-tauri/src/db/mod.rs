@@ -2,8 +2,8 @@ pub mod repo;
 
 use std::path::{Path, PathBuf};
 
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::SqlitePool;
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 
 /// Directory under `%LOCALAPPDATA%` holding all JobPilot local state.
 pub fn app_data_dir() -> PathBuf {
@@ -28,9 +28,15 @@ pub async fn init_pool_at(path: &Path) -> Result<SqlitePool, sqlx::Error> {
         .journal_mode(SqliteJournalMode::Wal)
         .foreign_keys(true);
 
-    let pool = SqlitePoolOptions::new().max_connections(5).connect_with(options).await?;
+    let pool = SqlitePoolOptions::new()
+        .max_connections(5)
+        .connect_with(options)
+        .await?;
 
-    sqlx::migrate!().run(&pool).await.map_err(|e| sqlx::Error::Migrate(Box::new(e)))?;
+    sqlx::migrate!()
+        .run(&pool)
+        .await
+        .map_err(|e| sqlx::Error::Migrate(Box::new(e)))?;
 
     Ok(pool)
 }
@@ -55,17 +61,22 @@ mod tests {
     #[tokio::test]
     async fn fresh_database_migrates_successfully() {
         let (pool, _dir) = temp_db_pool().await;
-        let row = sqlx::query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'local_users'")
-            .fetch_optional(&pool)
-            .await
-            .expect("query should succeed");
+        let row = sqlx::query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'local_users'",
+        )
+        .fetch_optional(&pool)
+        .await
+        .expect("query should succeed");
         assert!(row.is_some());
     }
 
     #[tokio::test]
     async fn foreign_keys_pragma_is_active() {
         let (pool, _dir) = temp_db_pool().await;
-        let row = sqlx::query("PRAGMA foreign_keys").fetch_one(&pool).await.expect("pragma query");
+        let row = sqlx::query("PRAGMA foreign_keys")
+            .fetch_one(&pool)
+            .await
+            .expect("pragma query");
         let enabled: i64 = row.get(0);
         assert_eq!(enabled, 1);
     }
@@ -82,7 +93,9 @@ mod tests {
             .expect("insert should succeed");
         pool_a.close().await;
 
-        let pool_b = init_pool_at(&path).await.expect("second init should not fail or wipe data");
+        let pool_b = init_pool_at(&path)
+            .await
+            .expect("second init should not fail or wipe data");
         let row = sqlx::query("SELECT id FROM local_users WHERE id = 'u1'")
             .fetch_optional(&pool_b)
             .await
@@ -106,15 +119,22 @@ mod tests {
         .await
         .expect("insert job");
 
-        sqlx::query("INSERT INTO job_deliveries (id, job_id, identity_key) VALUES ('d1', 'j1', 'dup-key')")
-            .execute(&pool)
-            .await
-            .expect("first delivery insert should succeed");
+        sqlx::query(
+            "INSERT INTO job_deliveries (id, job_id, identity_key) VALUES ('d1', 'j1', 'dup-key')",
+        )
+        .execute(&pool)
+        .await
+        .expect("first delivery insert should succeed");
 
-        let second = sqlx::query("INSERT INTO job_deliveries (id, job_id, identity_key) VALUES ('d2', 'j1', 'dup-key')")
-            .execute(&pool)
-            .await;
+        let second = sqlx::query(
+            "INSERT INTO job_deliveries (id, job_id, identity_key) VALUES ('d2', 'j1', 'dup-key')",
+        )
+        .execute(&pool)
+        .await;
 
-        assert!(second.is_err(), "duplicate identity_key must be rejected by the unique index");
+        assert!(
+            second.is_err(),
+            "duplicate identity_key must be rejected by the unique index"
+        );
     }
 }

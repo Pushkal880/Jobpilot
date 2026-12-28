@@ -57,10 +57,7 @@ pub async fn sync_company(
     };
 
     let fallback_token = company.name.to_lowercase().replace(' ', "");
-    let board_token = company
-        .board_token
-        .as_deref()
-        .unwrap_or(&fallback_token);
+    let board_token = company.board_token.as_deref().unwrap_or(&fallback_token);
 
     let base_url = if company.ats_kind == "workday" {
         Some(company.canonical_careers_origin.as_str())
@@ -74,7 +71,15 @@ pub async fn sync_company(
 
     match fetch_result {
         Ok(result) => {
-            match ledger::process_fetch_result(pool, &company.id, &company.ats_kind, &result, match_score_fn).await {
+            match ledger::process_fetch_result(
+                pool,
+                &company.id,
+                &company.ats_kind,
+                &result,
+                match_score_fn,
+            )
+            .await
+            {
                 Ok(outcome) => SyncResult {
                     company_name: company.name.clone(),
                     outcome: Ok(outcome),
@@ -120,10 +125,12 @@ pub async fn sync_all_enabled(
 ) -> Vec<SyncResult> {
     let companies = match load_enabled_companies(pool).await {
         Ok(c) => c,
-        Err(e) => return vec![SyncResult {
-            company_name: "<all>".into(),
-            outcome: Err(format!("Failed to load companies: {e}")),
-        }],
+        Err(e) => {
+            return vec![SyncResult {
+                company_name: "<all>".into(),
+                outcome: Err(format!("Failed to load companies: {e}")),
+            }];
+        }
     };
 
     let client = reqwest::Client::builder()

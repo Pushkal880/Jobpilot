@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   AuthStatus,
   CandidateProfile,
+  CompanionStatus,
   CompanyListItem,
   ContextPackInput,
   CredentialMetadata,
@@ -87,4 +88,13 @@ export const api = {
   dockGetSession: () => call<DockSessionInfo | null>("dock_get_session"),
   dockUpdateApplicationStatus: (applicationId: string, newStatus: string) =>
     call<void>("dock_update_application_status", { applicationId, newStatus }),
+
+  companionStatus: () => call<CompanionStatus>("companion_status"),
+  companionSetExtensionId: (extensionId: string) =>
+    call<void>("companion_set_extension_id", { extensionId }),
+  companionConfirmConnection: () => call<void>("companion_confirm_connection"),
+  companionDisconnect: () => call<void>("companion_disconnect"),
+  companionSendCommand: (commandJson: string) =>
+    call<void>("companion_send_command", { commandJson }),
+  companionReceiveMessage: () => call<string | null>("companion_receive_message"),
 };

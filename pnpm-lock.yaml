@@ -8,6 +8,9 @@ importers:
 
   apps/companion-extension:
     devDependencies:
+      '@types/chrome':
+        specifier: ^0.3.10
+        version: 0.3.10
       typescript:
         specifier: ^5.7.0
         version: 5.9.3
@@ -1001,6 +1004,9 @@ packages:
 
   '@types/chrome@0.0.280':
     resolution: {integrity: sha512-AotSmZrL9bcZDDmSI1D9dE7PGbhOur5L0cKxXd7IqbVizQWCY4gcvupPUVsQ4FfDj3V2tt/iOpomT9EY0s+w1g==}
+
+  '@types/chrome@0.3.10':
+    resolution: {integrity: sha512-hDbSZEGS5M89m2NiUliZNYjaLE9f2cKuJnjlk3gVMwtvTNvPA3xm3K8t0Pa6V5X9xsrvqJz3A5lGqUdaccoslw==}
 
   '@types/deep-eql@4.0.2':
     resolution: {integrity: sha512-c9h9dVVMigMPc4bwTvC5dxqtqJZwQPePsWjPlpSOnojbor6pGqdk541lfA7AqFQr5pB1BRdq0juY9db81BwyFw==}
@@ -3508,6 +3514,10 @@ snapshots:
   '@types/chrome@0.0.280':
     dependencies:
       '@types/filesystem': 0.0.36
+      '@types/har-format': 1.2.16
+
+  '@types/chrome@0.3.10':
+    dependencies:
       '@types/har-format': 1.2.16
 
   '@types/deep-eql@4.0.2': {}

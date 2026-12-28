@@ -5,8 +5,8 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::adapter::{
-    make_normalized_job, strip_html_tags, AdapterError, AdapterStatus, CompatibilityEntry,
-    FetchResult, JobSourceAdapter,
+    AdapterError, AdapterStatus, CompatibilityEntry, FetchResult, JobSourceAdapter,
+    make_normalized_job, strip_html_tags,
 };
 
 pub struct AshbyAdapter;
@@ -93,7 +93,11 @@ impl JobSourceAdapter for AshbyAdapter {
             .map_err(|e| AdapterError::ParseError(e.to_string()))?;
 
         let fetched_count = body.jobs.len();
-        let jobs = body.jobs.into_iter().map(|j| normalize_ashby(j, company_id)).collect();
+        let jobs = body
+            .jobs
+            .into_iter()
+            .map(|j| normalize_ashby(j, company_id))
+            .collect();
 
         Ok(FetchResult {
             jobs,
@@ -112,11 +116,17 @@ fn normalize_ashby(j: AshbyJob, company_id: Uuid) -> job_core::models::job::Norm
         .or_else(|| j.description_html.map(|h| strip_html_tags(&h)))
         .unwrap_or_default();
     let employment_type = j.employment_type.map(|et| {
-        if et == "FullTime" { "Full-time".into() }
-        else if et == "PartTime" { "Part-time".into() }
-        else if et == "Contract" { "Contract".into() }
-        else if et == "Intern" { "Internship".into() }
-        else { et }
+        if et == "FullTime" {
+            "Full-time".into()
+        } else if et == "PartTime" {
+            "Part-time".into()
+        } else if et == "Contract" {
+            "Contract".into()
+        } else if et == "Intern" {
+            "Internship".into()
+        } else {
+            et
+        }
     });
     let posted_at = j
         .published_date
@@ -140,10 +150,17 @@ fn normalize_ashby(j: AshbyJob, company_id: Uuid) -> job_core::models::job::Norm
     )
 }
 
-pub fn parse_ashby_fixture(json: &str, company_id: Uuid) -> Result<Vec<job_core::models::job::NormalizedJob>, AdapterError> {
-    let body: AshbyResponse = serde_json::from_str(json)
-        .map_err(|e| AdapterError::ParseError(e.to_string()))?;
-    Ok(body.jobs.into_iter().map(|j| normalize_ashby(j, company_id)).collect())
+pub fn parse_ashby_fixture(
+    json: &str,
+    company_id: Uuid,
+) -> Result<Vec<job_core::models::job::NormalizedJob>, AdapterError> {
+    let body: AshbyResponse =
+        serde_json::from_str(json).map_err(|e| AdapterError::ParseError(e.to_string()))?;
+    Ok(body
+        .jobs
+        .into_iter()
+        .map(|j| normalize_ashby(j, company_id))
+        .collect())
 }
 
 #[cfg(test)]

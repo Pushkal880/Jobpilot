@@ -75,44 +75,138 @@ pub struct FieldRevertResult {
 
 // ---------------------------------------------------------------------------
 // Tauri → Native Host → Extension (outbound)
+// Every outbound message MUST carry a top-level `kind` discriminator so the
+// Chrome background service worker can route it.
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HandshakeResponse {
+    pub kind: String,
     pub accepted: bool,
     pub session_token: Option<String>,
     pub error: Option<String>,
 }
 
+impl HandshakeResponse {
+    pub fn accepted() -> Self {
+        Self {
+            kind: "handshake_response".to_string(),
+            accepted: true,
+            session_token: None,
+            error: None,
+        }
+    }
+
+    pub fn rejected(error: String) -> Self {
+        Self {
+            kind: "handshake_response".to_string(),
+            accepted: false,
+            session_token: None,
+            error: Some(error),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionReady {
+    pub kind: String,
+    pub session_token: String,
+}
+
+impl SessionReady {
+    pub fn new(session_token: String) -> Self {
+        Self {
+            kind: "session_ready".to_string(),
+            session_token,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AbortCommand {
+    pub kind: String,
+    pub reason: String,
+}
+
+impl AbortCommand {
+    pub fn new(reason: impl Into<String>) -> Self {
+        Self {
+            kind: "abort".to_string(),
+            reason: reason.into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ApproveFieldCommand {
+    pub kind: String,
     pub stable_id: String,
     pub proposed_value: String,
     pub session_token: String,
 }
 
+impl ApproveFieldCommand {
+    pub fn new(stable_id: String, proposed_value: String, session_token: String) -> Self {
+        Self {
+            kind: "approve_field".to_string(),
+            stable_id,
+            proposed_value,
+            session_token,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RevertFieldCommand {
+    pub kind: String,
     pub stable_id: String,
     pub original_value: String,
     pub session_token: String,
 }
 
+impl RevertFieldCommand {
+    pub fn new(stable_id: String, original_value: String, session_token: String) -> Self {
+        Self {
+            kind: "revert_field".to_string(),
+            stable_id,
+            original_value,
+            session_token,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HighlightOptionCommand {
+    pub kind: String,
     pub stable_id: String,
     pub option_text: String,
     pub session_token: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AbortCommand {
-    pub reason: String,
+impl HighlightOptionCommand {
+    pub fn new(stable_id: String, option_text: String, session_token: String) -> Self {
+        Self {
+            kind: "highlight_option".to_string(),
+            stable_id,
+            option_text,
+            session_token,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RequestScanCommand {
+    pub kind: String,
     pub session_token: String,
+}
+
+impl RequestScanCommand {
+    pub fn new(session_token: String) -> Self {
+        Self {
+            kind: "request_scan".to_string(),
+            session_token,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -189,14 +283,15 @@ mod tests {
     }
 
     #[test]
-    fn approve_field_command_serializes() {
-        let cmd = ApproveFieldCommand {
-            stable_id: "firstName".to_string(),
-            proposed_value: "Pushkal".to_string(),
-            session_token: "tok_abc".to_string(),
-        };
+    fn approve_field_command_serializes_with_kind() {
+        let cmd = ApproveFieldCommand::new(
+            "firstName".to_string(),
+            "Pushkal".to_string(),
+            "tok_abc".to_string(),
+        );
         let json = serde_json::to_string(&cmd).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed["kind"], "approve_field");
         assert_eq!(parsed["stable_id"], "firstName");
         assert_eq!(parsed["proposed_value"], "Pushkal");
     }
@@ -207,5 +302,75 @@ mod tests {
         let env: Envelope = serde_json::from_str(json).unwrap();
         assert_eq!(env.kind, "handshake");
         assert_eq!(env.payload["protocol_version"], "1.0");
+    }
+
+    // --- Regression tests: every outbound message must carry `kind` ---
+
+    #[test]
+    fn handshake_response_accepted_has_kind() {
+        let resp = HandshakeResponse::accepted();
+        let json = serde_json::to_string(&resp).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["kind"], "handshake_response");
+        assert_eq!(v["accepted"], true);
+        assert!(v["session_token"].is_null());
+    }
+
+    #[test]
+    fn handshake_response_rejected_has_kind() {
+        let resp = HandshakeResponse::rejected("bad version".to_string());
+        let json = serde_json::to_string(&resp).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["kind"], "handshake_response");
+        assert_eq!(v["accepted"], false);
+        assert_eq!(v["error"], "bad version");
+    }
+
+    #[test]
+    fn session_ready_has_kind() {
+        let msg = SessionReady::new("tok_123".to_string());
+        let json = serde_json::to_string(&msg).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["kind"], "session_ready");
+        assert_eq!(v["session_token"], "tok_123");
+    }
+
+    #[test]
+    fn abort_command_has_kind() {
+        let msg = AbortCommand::new("vault locked");
+        let json = serde_json::to_string(&msg).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["kind"], "abort");
+        assert_eq!(v["reason"], "vault locked");
+    }
+
+    #[test]
+    fn pending_handshake_has_null_session_token() {
+        let resp = HandshakeResponse::accepted();
+        assert!(resp.session_token.is_none());
+    }
+
+    #[test]
+    fn request_scan_has_kind() {
+        let cmd = RequestScanCommand::new("tok".to_string());
+        let v: serde_json::Value =
+            serde_json::from_str(&serde_json::to_string(&cmd).unwrap()).unwrap();
+        assert_eq!(v["kind"], "request_scan");
+    }
+
+    #[test]
+    fn revert_field_has_kind() {
+        let cmd = RevertFieldCommand::new("f1".into(), "orig".into(), "tok".into());
+        let v: serde_json::Value =
+            serde_json::from_str(&serde_json::to_string(&cmd).unwrap()).unwrap();
+        assert_eq!(v["kind"], "revert_field");
+    }
+
+    #[test]
+    fn highlight_option_has_kind() {
+        let cmd = HighlightOptionCommand::new("f1".into(), "opt".into(), "tok".into());
+        let v: serde_json::Value =
+            serde_json::from_str(&serde_json::to_string(&cmd).unwrap()).unwrap();
+        assert_eq!(v["kind"], "highlight_option");
     }
 }

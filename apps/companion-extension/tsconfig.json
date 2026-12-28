@@ -10,8 +10,8 @@
     "noUnusedParameters": true,
     "outDir": ".output",
     "rootDir": ".",
-    "types": ["wxt/client"]
+    "types": ["wxt/client", "chrome"]
   },
-  "include": ["entrypoints/**/*.ts", "wxt.config.ts"],
+  "include": ["entrypoints/**/*.ts", "wxt.config.ts", "wxt-env.d.ts"],
   "exclude": ["node_modules", ".output"]
 }

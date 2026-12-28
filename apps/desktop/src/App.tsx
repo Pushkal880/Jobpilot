@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { AuthGate } from "./components/AuthGate";
+import { CompanionManager } from "./components/CompanionManager";
 import CompanyWatchlist from "./components/CompanyWatchlist";
 import JobDashboard from "./components/JobDashboard";
 import { ProfileOnboarding } from "./components/ProfileOnboarding";
 import { VaultManager } from "./components/VaultManager";
 import { installIdleAutoLockListener, useAppStore } from "./store/useAppStore";
 
-type Tab = "jobs" | "watchlist" | "profile" | "vault";
+type Tab = "jobs" | "watchlist" | "profile" | "vault" | "companion";
 
 function App() {
   const refreshAuthStatus = useAppStore((s) => s.refreshAuthStatus);
@@ -19,6 +20,8 @@ function App() {
 
   return (
     <AuthGate>
+      {/* Approval modal renders regardless of active tab */}
+      <CompanionManager showPanel={tab === "companion"} />
       <div className="flex h-full flex-col">
         <nav className="flex gap-1 border-b border-slate-200 bg-white px-4">
           <TabButton active={tab === "jobs"} onClick={() => setTab("jobs")}>
@@ -33,12 +36,16 @@ function App() {
           <TabButton active={tab === "vault"} onClick={() => setTab("vault")}>
             Vault
           </TabButton>
+          <TabButton active={tab === "companion"} onClick={() => setTab("companion")}>
+            Companion
+          </TabButton>
         </nav>
         <div className="flex-1 overflow-auto bg-slate-50 p-4">
           {tab === "jobs" && <JobDashboard />}
           {tab === "watchlist" && <CompanyWatchlist />}
           {tab === "profile" && <ProfileOnboarding />}
           {tab === "vault" && <VaultManager />}
+          {tab === "companion" && null /* rendered above for modal visibility */}
         </div>
       </div>
     </AuthGate>

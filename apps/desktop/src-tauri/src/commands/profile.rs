@@ -7,32 +7,51 @@ use crate::resume::pdf_parser::{self, ResumeExtractionPreview};
 use crate::state::AppState;
 
 pub async fn profile_get_impl(state: &AppState) -> Result<Option<CandidateProfile>, CoreError> {
-    let Some(user) = repo::get_user(&state.pool).await.map_err(|_| CoreError::CryptoFailure)? else {
+    let Some(user) = repo::get_user(&state.pool)
+        .await
+        .map_err(|_| CoreError::CryptoFailure)?
+    else {
         return Ok(None);
     };
-    let json = repo::get_profile_json(&state.pool, &user.id).await.map_err(|_| CoreError::CryptoFailure)?;
+    let json = repo::get_profile_json(&state.pool, &user.id)
+        .await
+        .map_err(|_| CoreError::CryptoFailure)?;
     match json {
-        Some(j) => serde_json::from_str(&j).map(Some).map_err(|_| CoreError::CryptoFailure),
+        Some(j) => serde_json::from_str(&j)
+            .map(Some)
+            .map_err(|_| CoreError::CryptoFailure),
         None => Ok(None),
     }
 }
 
 #[tauri::command]
-pub async fn profile_get(state: State<'_, AppState>) -> Result<Option<CandidateProfile>, CoreError> {
+pub async fn profile_get(
+    state: State<'_, AppState>,
+) -> Result<Option<CandidateProfile>, CoreError> {
     profile_get_impl(&state).await
 }
 
 /// Persist the canonical profile. The caller (UI) is responsible for only sending values
 /// the user has confirmed — this command does not itself enforce `needs_review` transitions.
-pub async fn profile_save_impl(state: &AppState, profile: CandidateProfile) -> Result<(), CoreError> {
-    let user =
-        repo::get_user(&state.pool).await.map_err(|_| CoreError::CryptoFailure)?.ok_or(CoreError::InvalidInput)?;
+pub async fn profile_save_impl(
+    state: &AppState,
+    profile: CandidateProfile,
+) -> Result<(), CoreError> {
+    let user = repo::get_user(&state.pool)
+        .await
+        .map_err(|_| CoreError::CryptoFailure)?
+        .ok_or(CoreError::InvalidInput)?;
     let json = serde_json::to_string(&profile).map_err(|_| CoreError::InvalidInput)?;
-    repo::upsert_profile_json(&state.pool, &user.id, &json).await.map_err(|_| CoreError::CryptoFailure)
+    repo::upsert_profile_json(&state.pool, &user.id, &json)
+        .await
+        .map_err(|_| CoreError::CryptoFailure)
 }
 
 #[tauri::command]
-pub async fn profile_save(state: State<'_, AppState>, profile: CandidateProfile) -> Result<(), CoreError> {
+pub async fn profile_save(
+    state: State<'_, AppState>,
+    profile: CandidateProfile,
+) -> Result<(), CoreError> {
     profile_save_impl(&state, profile).await
 }
 
@@ -103,16 +122,24 @@ mod tests {
 
     #[tokio::test]
     async fn save_then_get_round_trips_profile() {
-        let _guard = crate::commands::test_support::KEYRING_TEST_LOCK.lock().unwrap();
-        let state = test_state().await;
-        crate::commands::auth::auth_sign_up_impl(&state, "correct horse battery staple".to_string())
-            .await
+        let _guard = crate::commands::test_support::KEYRING_TEST_LOCK
+            .lock()
             .unwrap();
+        let state = test_state().await;
+        crate::commands::auth::auth_sign_up_impl(
+            &state,
+            "correct horse battery staple".to_string(),
+        )
+        .await
+        .unwrap();
 
         let profile = sample_profile(uuid::Uuid::new_v4());
         profile_save_impl(&state, profile.clone()).await.unwrap();
 
-        let loaded = profile_get_impl(&state).await.unwrap().expect("profile should exist");
+        let loaded = profile_get_impl(&state)
+            .await
+            .unwrap()
+            .expect("profile should exist");
         assert_eq!(loaded.full_name, profile.full_name);
         assert_eq!(loaded.email, profile.email);
 
@@ -121,11 +148,16 @@ mod tests {
 
     #[tokio::test]
     async fn get_returns_none_before_any_save() {
-        let _guard = crate::commands::test_support::KEYRING_TEST_LOCK.lock().unwrap();
-        let state = test_state().await;
-        crate::commands::auth::auth_sign_up_impl(&state, "correct horse battery staple".to_string())
-            .await
+        let _guard = crate::commands::test_support::KEYRING_TEST_LOCK
+            .lock()
             .unwrap();
+        let state = test_state().await;
+        crate::commands::auth::auth_sign_up_impl(
+            &state,
+            "correct horse battery staple".to_string(),
+        )
+        .await
+        .unwrap();
 
         let loaded = profile_get_impl(&state).await.unwrap();
         assert!(loaded.is_none());
@@ -135,7 +167,9 @@ mod tests {
 
     #[test]
     fn pdf_preview_extracts_from_real_resume_and_flags_needs_review() {
-        let dll_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources").join("pdfium.dll");
+        let dll_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("resources")
+            .join("pdfium.dll");
         let preview = profile_import_pdf_preview_impl(
             &dll_path,
             "C:\\Dev\\job_assistant\\Resume_TPBIT-BTECH10734231789699780.pdf",

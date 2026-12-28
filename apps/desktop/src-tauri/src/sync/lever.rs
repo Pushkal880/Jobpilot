@@ -5,8 +5,8 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::adapter::{
-    make_normalized_job, strip_html_tags, AdapterError, AdapterStatus, CompatibilityEntry,
-    FetchResult, JobSourceAdapter,
+    AdapterError, AdapterStatus, CompatibilityEntry, FetchResult, JobSourceAdapter,
+    make_normalized_job, strip_html_tags,
 };
 
 pub struct LeverAdapter;
@@ -93,7 +93,10 @@ impl JobSourceAdapter for LeverAdapter {
             .map_err(|e| AdapterError::ParseError(e.to_string()))?;
 
         let fetched_count = body.len();
-        let jobs = body.into_iter().map(|j| normalize_lever(j, company_id)).collect();
+        let jobs = body
+            .into_iter()
+            .map(|j| normalize_lever(j, company_id))
+            .collect();
 
         Ok(FetchResult {
             jobs,
@@ -122,7 +125,9 @@ fn normalize_lever(j: LvJob, company_id: Uuid) -> job_core::models::job::Normali
         .or_else(|| j.description.map(|d| strip_html_tags(&d)))
         .unwrap_or_default();
     let employment_type = j.categories.commitment;
-    let posted_at = j.created_at.and_then(|ms| Utc.timestamp_millis_opt(ms).single());
+    let posted_at = j
+        .created_at
+        .and_then(|ms| Utc.timestamp_millis_opt(ms).single());
 
     make_normalized_job(
         company_id,
@@ -140,10 +145,16 @@ fn normalize_lever(j: LvJob, company_id: Uuid) -> job_core::models::job::Normali
     )
 }
 
-pub fn parse_lever_fixture(json: &str, company_id: Uuid) -> Result<Vec<job_core::models::job::NormalizedJob>, AdapterError> {
-    let body: Vec<LvJob> = serde_json::from_str(json)
-        .map_err(|e| AdapterError::ParseError(e.to_string()))?;
-    Ok(body.into_iter().map(|j| normalize_lever(j, company_id)).collect())
+pub fn parse_lever_fixture(
+    json: &str,
+    company_id: Uuid,
+) -> Result<Vec<job_core::models::job::NormalizedJob>, AdapterError> {
+    let body: Vec<LvJob> =
+        serde_json::from_str(json).map_err(|e| AdapterError::ParseError(e.to_string()))?;
+    Ok(body
+        .into_iter()
+        .map(|j| normalize_lever(j, company_id))
+        .collect())
 }
 
 #[cfg(test)]

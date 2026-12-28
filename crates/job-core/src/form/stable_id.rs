@@ -21,7 +21,11 @@ pub fn compute_stable_id(
 /// Normalize a visible field label for stable hashing: lowercase, trimmed, and with
 /// internal whitespace collapsed, so cosmetic re-renders don't change the stable_id.
 pub fn normalize_label(label: &str) -> String {
-    label.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+    label
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
 }
 
 /// Classify a field's sensitivity from its label/name so the UI can require explicit
@@ -39,10 +43,23 @@ pub fn classify_field_risk(label_or_name: &str, field_type: &str) -> FieldRiskLe
         return FieldRiskLevel::High;
     }
 
-    const EEO_TERMS: &[&str] = &["race", "ethnicity", "gender", "disability", "veteran", "eeo"];
-    const SPONSORSHIP_TERMS: &[&str] = &["sponsorship", "visa", "work authorization", "citizenship"];
+    const EEO_TERMS: &[&str] = &[
+        "race",
+        "ethnicity",
+        "gender",
+        "disability",
+        "veteran",
+        "eeo",
+    ];
+    const SPONSORSHIP_TERMS: &[&str] =
+        &["sponsorship", "visa", "work authorization", "citizenship"];
     const SALARY_TERMS: &[&str] = &["salary", "compensation", "expected pay", "desired pay"];
-    const ESSAY_TERMS: &[&str] = &["why do you", "cover letter", "tell us about", "describe a time"];
+    const ESSAY_TERMS: &[&str] = &[
+        "why do you",
+        "cover letter",
+        "tell us about",
+        "describe a time",
+    ];
 
     if EEO_TERMS.iter().any(|t| lower.contains(t))
         || SPONSORSHIP_TERMS.iter().any(|t| lower.contains(t))
@@ -50,7 +67,8 @@ pub fn classify_field_risk(label_or_name: &str, field_type: &str) -> FieldRiskLe
         return FieldRiskLevel::Critical;
     }
 
-    if SALARY_TERMS.iter().any(|t| lower.contains(t)) || ESSAY_TERMS.iter().any(|t| lower.contains(t))
+    if SALARY_TERMS.iter().any(|t| lower.contains(t))
+        || ESSAY_TERMS.iter().any(|t| lower.contains(t))
     {
         return FieldRiskLevel::High;
     }
@@ -85,29 +103,44 @@ mod tests {
 
     #[test]
     fn classifies_password_as_critical() {
-        assert_eq!(classify_field_risk("Password", "password"), FieldRiskLevel::Critical);
+        assert_eq!(
+            classify_field_risk("Password", "password"),
+            FieldRiskLevel::Critical
+        );
     }
 
     #[test]
     fn classifies_file_input_as_high() {
-        assert_eq!(classify_field_risk("Upload resume", "file"), FieldRiskLevel::High);
+        assert_eq!(
+            classify_field_risk("Upload resume", "file"),
+            FieldRiskLevel::High
+        );
     }
 
     #[test]
     fn classifies_sponsorship_question_as_critical() {
         assert_eq!(
-            classify_field_risk("Will you now or in the future require sponsorship?", "radio"),
+            classify_field_risk(
+                "Will you now or in the future require sponsorship?",
+                "radio"
+            ),
             FieldRiskLevel::Critical
         );
     }
 
     #[test]
     fn classifies_salary_question_as_high() {
-        assert_eq!(classify_field_risk("Expected salary", "text"), FieldRiskLevel::High);
+        assert_eq!(
+            classify_field_risk("Expected salary", "text"),
+            FieldRiskLevel::High
+        );
     }
 
     #[test]
     fn classifies_ordinary_field_as_low() {
-        assert_eq!(classify_field_risk("First name", "text"), FieldRiskLevel::Low);
+        assert_eq!(
+            classify_field_risk("First name", "text"),
+            FieldRiskLevel::Low
+        );
     }
 }

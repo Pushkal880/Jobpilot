@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::adapter::{
-    make_normalized_job, AdapterError, AdapterStatus, CompatibilityEntry, FetchResult,
-    JobSourceAdapter,
+    AdapterError, AdapterStatus, CompatibilityEntry, FetchResult, JobSourceAdapter,
+    make_normalized_job,
 };
 
 const PAGE_LIMIT: usize = 20;
@@ -184,10 +184,10 @@ impl JobSourceAdapter for WorkdayAdapter {
         }
 
         let fetched_count = all_jobs.len();
-        let is_complete = total_reported
-            .map(|t| fetched_count >= t)
-            .unwrap_or(false)
-            && pages_expected.map(|pe| pages_succeeded >= pe).unwrap_or(false);
+        let is_complete = total_reported.map(|t| fetched_count >= t).unwrap_or(false)
+            && pages_expected
+                .map(|pe| pages_succeeded >= pe)
+                .unwrap_or(false);
 
         Ok(FetchResult {
             jobs: all_jobs,
@@ -266,9 +266,14 @@ fn normalize_workday(
     )
 }
 
-pub fn parse_workday_fixture(json: &str, company_id: Uuid, board_token: &str, base_url: &str) -> Result<Vec<job_core::models::job::NormalizedJob>, AdapterError> {
-    let body: WdResponse = serde_json::from_str(json)
-        .map_err(|e| AdapterError::ParseError(e.to_string()))?;
+pub fn parse_workday_fixture(
+    json: &str,
+    company_id: Uuid,
+    board_token: &str,
+    base_url: &str,
+) -> Result<Vec<job_core::models::job::NormalizedJob>, AdapterError> {
+    let body: WdResponse =
+        serde_json::from_str(json).map_err(|e| AdapterError::ParseError(e.to_string()))?;
     Ok(body
         .job_postings
         .into_iter()
@@ -353,7 +358,10 @@ mod tests {
             "cisco",
             "https://cisco.wd5.myworkdayjobs.com/wday/cxs/cisco/Cisco_Careers",
         );
-        assert_eq!(job.apply_url, "https://cisco.wd5.myworkdayjobs.com/Cisco_Careers");
+        assert_eq!(
+            job.apply_url,
+            "https://cisco.wd5.myworkdayjobs.com/Cisco_Careers"
+        );
     }
 
     #[test]
@@ -411,7 +419,8 @@ mod tests {
 
         for job in &jobs {
             assert!(
-                job.apply_url.starts_with("https://cisco.wd5.myworkdayjobs.com/Cisco_Careers/"),
+                job.apply_url
+                    .starts_with("https://cisco.wd5.myworkdayjobs.com/Cisco_Careers/"),
                 "apply_url missing cluster subdomain or site segment: {}",
                 job.apply_url
             );

@@ -241,7 +241,8 @@ mod tests {
 
     #[test]
     fn detect_smartrecruiters_url() {
-        let result = detect_ats_from_url("https://jobs.smartrecruiters.com/Visa/sr-job-001").unwrap();
+        let result =
+            detect_ats_from_url("https://jobs.smartrecruiters.com/Visa/sr-job-001").unwrap();
         assert_eq!(result.ats_kind, AtsKind::SmartRecruiters);
         assert_eq!(result.board_token, "Visa");
     }

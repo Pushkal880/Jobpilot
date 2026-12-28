@@ -2,7 +2,7 @@ use job_core::security::redaction::CoreError;
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 
-use super::crypto::{self, EncryptedBlob, DEK_LEN, NONCE_LEN};
+use super::crypto::{self, DEK_LEN, EncryptedBlob, NONCE_LEN};
 
 const FORMAT_VERSION: u8 = 1;
 const SALT_LEN: usize = 16;
@@ -19,7 +19,10 @@ pub struct RecoveryPayload {
 /// Encode `payload` as a password-protected `.jpvault` file: a fresh salt and nonce,
 /// an Argon2id-derived backup key, and an AES-256-GCM envelope around the JSON payload.
 /// `[version:1][salt:16][nonce:12][ciphertext:..]`.
-pub fn export_backup(payload: &RecoveryPayload, backup_passphrase: &SecretString) -> Result<Vec<u8>, CoreError> {
+pub fn export_backup(
+    payload: &RecoveryPayload,
+    backup_passphrase: &SecretString,
+) -> Result<Vec<u8>, CoreError> {
     let plaintext = serde_json::to_vec(payload).map_err(|_| CoreError::InvalidInput)?;
 
     let salt = crypto::generate_salt();
@@ -36,7 +39,10 @@ pub fn export_backup(payload: &RecoveryPayload, backup_passphrase: &SecretString
 
 /// Decode a `.jpvault` file produced by [`export_backup`]. Fails closed on a wrong
 /// backup passphrase, truncated file, or tampered ciphertext.
-pub fn import_backup(bytes: &[u8], backup_passphrase: &SecretString) -> Result<RecoveryPayload, CoreError> {
+pub fn import_backup(
+    bytes: &[u8],
+    backup_passphrase: &SecretString,
+) -> Result<RecoveryPayload, CoreError> {
     if bytes.len() < 1 + SALT_LEN + NONCE_LEN {
         return Err(CoreError::InvalidInput);
     }
@@ -87,7 +93,10 @@ mod tests {
 
         assert_eq!(restored.kek_salt, payload.kek_salt);
         assert_eq!(restored.wrapped_dek_nonce, payload.wrapped_dek_nonce);
-        assert_eq!(restored.wrapped_dek_ciphertext, payload.wrapped_dek_ciphertext);
+        assert_eq!(
+            restored.wrapped_dek_ciphertext,
+            payload.wrapped_dek_ciphertext
+        );
     }
 
     #[test]

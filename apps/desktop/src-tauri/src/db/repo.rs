@@ -53,11 +53,16 @@ pub async fn create_user(
     Ok(())
 }
 
-pub async fn get_vault_metadata(pool: &SqlitePool, user_id: &str) -> Result<Option<VaultMetadataRow>, sqlx::Error> {
-    let row = sqlx::query("SELECT id, user_id, kek_salt, dek_wrap_nonce FROM vault_metadata WHERE user_id = ?")
-        .bind(user_id)
-        .fetch_optional(pool)
-        .await?;
+pub async fn get_vault_metadata(
+    pool: &SqlitePool,
+    user_id: &str,
+) -> Result<Option<VaultMetadataRow>, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT id, user_id, kek_salt, dek_wrap_nonce FROM vault_metadata WHERE user_id = ?",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?;
     Ok(row.map(|r| VaultMetadataRow {
         id: r.get("id"),
         user_id: r.get("user_id"),
@@ -73,13 +78,15 @@ pub async fn create_vault_metadata(
     kek_salt: &[u8],
     dek_wrap_nonce: &[u8],
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO vault_metadata (id, user_id, kek_salt, dek_wrap_nonce) VALUES (?, ?, ?, ?)")
-        .bind(id)
-        .bind(user_id)
-        .bind(kek_salt)
-        .bind(dek_wrap_nonce)
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "INSERT INTO vault_metadata (id, user_id, kek_salt, dek_wrap_nonce) VALUES (?, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(user_id)
+    .bind(kek_salt)
+    .bind(dek_wrap_nonce)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -100,7 +107,10 @@ pub async fn update_vault_metadata_salt_nonce(
     Ok(())
 }
 
-pub async fn get_profile_json(pool: &SqlitePool, user_id: &str) -> Result<Option<String>, sqlx::Error> {
+pub async fn get_profile_json(
+    pool: &SqlitePool,
+    user_id: &str,
+) -> Result<Option<String>, sqlx::Error> {
     let row = sqlx::query("SELECT profile_json FROM candidate_profiles WHERE user_id = ?")
         .bind(user_id)
         .fetch_optional(pool)
@@ -108,7 +118,11 @@ pub async fn get_profile_json(pool: &SqlitePool, user_id: &str) -> Result<Option
     Ok(row.map(|r| r.get("profile_json")))
 }
 
-pub async fn upsert_profile_json(pool: &SqlitePool, user_id: &str, profile_json: &str) -> Result<(), sqlx::Error> {
+pub async fn upsert_profile_json(
+    pool: &SqlitePool,
+    user_id: &str,
+    profile_json: &str,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO candidate_profiles (id, user_id, profile_json) VALUES (?, ?, ?) \
          ON CONFLICT(user_id) DO UPDATE SET profile_json = excluded.profile_json, \
@@ -129,17 +143,23 @@ pub async fn ensure_company(
     ats_kind: &str,
     canonical_careers_origin: &str,
 ) -> Result<String, sqlx::Error> {
-    if let Some(row) = sqlx::query("SELECT id FROM companies WHERE name = ?").bind(name).fetch_optional(pool).await? {
+    if let Some(row) = sqlx::query("SELECT id FROM companies WHERE name = ?")
+        .bind(name)
+        .fetch_optional(pool)
+        .await?
+    {
         return Ok(row.get("id"));
     }
     let id = uuid::Uuid::new_v4().to_string();
-    sqlx::query("INSERT INTO companies (id, name, ats_kind, canonical_careers_origin) VALUES (?, ?, ?, ?)")
-        .bind(&id)
-        .bind(name)
-        .bind(ats_kind)
-        .bind(canonical_careers_origin)
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "INSERT INTO companies (id, name, ats_kind, canonical_careers_origin) VALUES (?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(name)
+    .bind(ats_kind)
+    .bind(canonical_careers_origin)
+    .execute(pool)
+    .await?;
     Ok(id)
 }
 
@@ -205,7 +225,10 @@ pub async fn upsert_credential(
 }
 
 pub async fn delete_credential(pool: &SqlitePool, id: &str) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM workday_credentials WHERE id = ?").bind(id).execute(pool).await?;
+    sqlx::query("DELETE FROM workday_credentials WHERE id = ?")
+        .bind(id)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
@@ -311,6 +334,10 @@ pub async fn update_application_status(
     let sql = format!(
         "UPDATE applications SET status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'){applied_at_clause} WHERE id = ?"
     );
-    sqlx::query(&sql).bind(new_status).bind(application_id).execute(pool).await?;
+    sqlx::query(&sql)
+        .bind(new_status)
+        .bind(application_id)
+        .execute(pool)
+        .await?;
     Ok(())
 }

@@ -1,15 +1,18 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/ipc";
 import type {
   AnswerBankItem,
   ApplicationStatus,
   CandidateProfile,
+  CompanionStatus,
   DockSessionInfo,
   DocumentRef,
   Experience,
   Project,
+  ScanResult,
 } from "../types/ipc";
-import { APPLICATION_STATUSES } from "../types/ipc";
+import { APPLICATION_STATUSES, parseCompanionMessage } from "../types/ipc";
+import { DetectedFieldsPanel, type FieldEntry, type FieldTransactionState } from "./DetectedFieldsPanel";
 
 async function copyToClipboard(value: string): Promise<boolean> {
   try {
@@ -54,27 +57,287 @@ function FieldRow({ label, value }: { label: string; value: string }) {
   );
 }
 
+type ScanState = "idle" | "scanning" | "success" | "empty" | "unsupported" | "error";
+
 export function ReviewDockApp() {
   const [session, setSession] = useState<DockSessionInfo | null>(null);
   const [profile, setProfile] = useState<CandidateProfile | null>(null);
   const [hostConfirmed, setHostConfirmed] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [companion, setCompanion] = useState<CompanionStatus | null>(null);
+
+  // Scan state
+  const [scanState, setScanState] = useState<ScanState>("idle");
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [scanResult, setScanResult] = useState<ScanResult | null>(null);
+  const [fieldEntries, setFieldEntries] = useState<FieldEntry[]>([]);
+  const activeScanRequestId = useRef<string | null>(null);
+  const activeSessionId = useRef<string | null>(null);
+
+  // Receive loop control
+  const pollingRef = useRef(false);
+  const mountedRef = useRef(true);
 
   async function refresh() {
     try {
-      const [s, p] = await Promise.all([api.dockGetSession(), api.profileGet()]);
+      const [s, p, c] = await Promise.all([
+        api.dockGetSession(),
+        api.profileGet(),
+        api.companionStatus(),
+      ]);
       setSession(s);
       setProfile(p);
+      setCompanion(c);
+
+      // Detect session changes — invalidate scan state
+      const newSessionId = s?.application_id ?? null;
+      if (activeSessionId.current && activeSessionId.current !== newSessionId) {
+        invalidateAllLocal();
+      }
+      activeSessionId.current = newSessionId;
+
+      // Detect companion disconnect — invalidate
+      if (!c.connected && scanState !== "idle") {
+        invalidateAllLocal();
+      }
     } finally {
       setLoading(false);
     }
   }
 
+  function invalidateAllLocal() {
+    setScanState("idle");
+    setScanError(null);
+    setScanResult(null);
+    setFieldEntries([]);
+    activeScanRequestId.current = null;
+  }
+
   useEffect(() => {
+    mountedRef.current = true;
     void refresh();
     const interval = setInterval(() => void refresh(), 3000);
-    return () => clearInterval(interval);
+    return () => {
+      mountedRef.current = false;
+      clearInterval(interval);
+    };
   }, []);
+
+  // --- Inbound message receive loop ---
+  const startPolling = useCallback(() => {
+    if (pollingRef.current) return;
+    pollingRef.current = true;
+
+    async function poll() {
+      while (pollingRef.current && mountedRef.current) {
+        try {
+          const raw = await api.companionReceiveMessage();
+          if (!mountedRef.current) break;
+          if (raw) {
+            inboundHandlerRef.current(raw);
+            continue;
+          }
+        } catch {
+          // IPC error — back off
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+
+    void poll();
+  }, []);
+
+  const stopPolling = useCallback(() => {
+    pollingRef.current = false;
+  }, []);
+
+  // Start/stop polling based on session and companion state
+  useEffect(() => {
+    const shouldPoll = !!session && !!companion?.connected;
+    if (shouldPoll) {
+      startPolling();
+    } else {
+      stopPolling();
+    }
+    return () => stopPolling();
+  }, [session?.application_id, companion?.connected, startPolling, stopPolling]);
+
+  function handleInboundMessage(raw: string) {
+    const msg = parseCompanionMessage(raw);
+    if (!msg) return;
+
+    if (msg.kind === "scan_result") {
+      // Reject stale scan results
+      if (activeScanRequestId.current && msg.scan_request_id !== activeScanRequestId.current) {
+        return;
+      }
+      setScanResult(msg);
+      const entries: FieldEntry[] = msg.fields.map((f) => ({
+        field: f,
+        txState: "detected" as FieldTransactionState,
+        proposedValue: "",
+        writeError: null,
+        revertError: null,
+        finalValue: null,
+      }));
+      setFieldEntries(entries);
+      setScanState(msg.fields.length > 0 ? "success" : "empty");
+      setScanError(null);
+    } else if (msg.kind === "field_write_result") {
+      setFieldEntries((prev) =>
+        prev.map((e) => {
+          if (e.field.stable_id !== msg.stable_id) return e;
+          if (msg.success) {
+            return { ...e, txState: "written", finalValue: msg.final_value, writeError: null };
+          }
+          return { ...e, txState: "write_failed", writeError: msg.error ?? "unknown error" };
+        }),
+      );
+    } else if (msg.kind === "field_revert_result") {
+      setFieldEntries((prev) =>
+        prev.map((e) => {
+          if (e.field.stable_id !== msg.stable_id) return e;
+          if (msg.success) {
+            return { ...e, txState: "reverted", revertError: null };
+          }
+          return { ...e, revertError: msg.error ?? "unknown error" };
+        }),
+      );
+    }
+  }
+
+  const scanStateRef = useRef<ScanState>("idle");
+  scanStateRef.current = scanState;
+
+  // --- Scan action ---
+  async function handleScan() {
+    if (!session || !companion?.connected || !hostConfirmed) return;
+    setScanState("scanning");
+    setScanError(null);
+    setFieldEntries([]);
+    setScanResult(null);
+    activeScanRequestId.current = null;
+
+    try {
+      await api.companionSendCommand(JSON.stringify({ kind: "request_scan" }));
+      setTimeout(() => {
+        if (scanStateRef.current === "scanning") {
+          setScanState("error");
+          setScanError("Scan timed out — no response from browser. Check the extension connection.");
+        }
+      }, 15000);
+    } catch {
+      setScanState("error");
+      setScanError("Failed to send scan request. Check companion connection.");
+    }
+  }
+
+  function handleInboundMessageWrapped(raw: string) {
+    const msg = parseCompanionMessage(raw);
+    if (!msg) return;
+    if (msg.kind === "scan_result" && scanStateRef.current === "scanning") {
+      activeScanRequestId.current = msg.scan_request_id;
+    }
+    handleInboundMessage(raw);
+  }
+
+  const inboundHandlerRef = useRef(handleInboundMessageWrapped);
+  inboundHandlerRef.current = handleInboundMessageWrapped;
+
+  // --- Field actions ---
+  async function handleApprove(stableId: string, proposedValue: string) {
+    if (!session || !companion?.connected || !scanResult) return;
+
+    setFieldEntries((prev) =>
+      prev.map((e) =>
+        e.field.stable_id === stableId ? { ...e, txState: "writing" } : e,
+      ),
+    );
+
+    try {
+      await api.companionSendCommand(
+        JSON.stringify({
+          kind: "approve_field",
+          stable_id: stableId,
+          proposed_value: proposedValue,
+        }),
+      );
+    } catch {
+      setFieldEntries((prev) =>
+        prev.map((e) =>
+          e.field.stable_id === stableId
+            ? { ...e, txState: "write_failed", writeError: "Failed to send command" }
+            : e,
+        ),
+      );
+    }
+  }
+
+  async function handleRevert(stableId: string) {
+    if (!session || !companion?.connected) return;
+
+    setFieldEntries((prev) =>
+      prev.map((e) =>
+        e.field.stable_id === stableId ? { ...e, txState: "reverting" } : e,
+      ),
+    );
+
+    try {
+      await api.companionSendCommand(
+        JSON.stringify({
+          kind: "revert_field",
+          stable_id: stableId,
+        }),
+      );
+    } catch {
+      setFieldEntries((prev) =>
+        prev.map((e) =>
+          e.field.stable_id === stableId
+            ? { ...e, revertError: "Failed to send revert command" }
+            : e,
+        ),
+      );
+    }
+  }
+
+  function handleSkip(stableId: string) {
+    setFieldEntries((prev) =>
+      prev.map((e) =>
+        e.field.stable_id === stableId ? { ...e, txState: "skipped" } : e,
+      ),
+    );
+  }
+
+  function handleProposalChange(stableId: string, value: string) {
+    setFieldEntries((prev) =>
+      prev.map((e) =>
+        e.field.stable_id === stableId
+          ? { ...e, proposedValue: value, txState: value.trim() ? "proposal_ready" : "detected" }
+          : e,
+      ),
+    );
+  }
+
+  async function handleStopLock() {
+    invalidateAllLocal();
+    await api.globalAbortSession();
+    setSession(null);
+  }
+
+  async function handleStatusChange(newStatus: ApplicationStatus) {
+    await api.dockUpdateApplicationStatus(session!.application_id, newStatus);
+    await refresh();
+  }
+
+  async function handleOpenResume() {
+    if (!resumeVariant) return;
+    try {
+      const { openPath } = await import("@tauri-apps/plugin-opener");
+      await openPath(resumeVariant.file_path);
+    } catch {
+      // Best-effort reveal only
+    }
+  }
 
   if (loading) {
     return <div className="flex h-screen items-center justify-center text-sm text-slate-400">Loading…</div>;
@@ -101,25 +364,17 @@ export function ReviewDockApp() {
 
   const isWorkday = session.source_ats === "workday";
 
-  async function handleStopLock() {
-    await api.globalAbortSession();
-    setSession(null);
-  }
+  // Scan button conditions
+  const canScan =
+    !!session &&
+    !!companion?.connected &&
+    hostConfirmed &&
+    scanState !== "scanning";
 
-  async function handleStatusChange(newStatus: ApplicationStatus) {
-    await api.dockUpdateApplicationStatus(session!.application_id, newStatus);
-    await refresh();
-  }
-
-  async function handleOpenResume() {
-    if (!resumeVariant) return;
-    try {
-      const { openPath } = await import("@tauri-apps/plugin-opener");
-      await openPath(resumeVariant.file_path);
-    } catch {
-      // Best-effort reveal only; never block the dock on this failing.
-    }
-  }
+  let scanDisabledReason: string | null = null;
+  if (!companion?.connected) scanDisabledReason = "Companion extension not connected";
+  else if (!hostConfirmed) scanDisabledReason = "Confirm the browser host first";
+  else if (scanState === "scanning") scanDisabledReason = "Scan in progress...";
 
   return (
     <div className="flex h-screen flex-col bg-slate-50">
@@ -243,6 +498,60 @@ export function ReviewDockApp() {
               </div>
             ))}
           </div>
+        )}
+
+        {/* --- SCAN PAGE BUTTON --- */}
+        <div className="rounded-md border border-slate-200 bg-white p-2">
+          <button
+            onClick={() => void handleScan()}
+            disabled={!canScan}
+            className="w-full rounded-md bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {scanState === "scanning" ? "Scanning..." : "Scan Page"}
+          </button>
+          {scanDisabledReason && (
+            <p className="mt-1 text-center text-[11px] text-slate-400">{scanDisabledReason}</p>
+          )}
+        </div>
+
+        {/* --- SCAN RESULTS --- */}
+        {scanState === "idle" && (
+          <div className="rounded-md border border-slate-200 bg-white p-2">
+            <p className="text-xs text-slate-400">No scan performed yet.</p>
+            <p className="text-[11px] text-slate-400">Click Scan Page to identify application fields.</p>
+          </div>
+        )}
+
+        {scanState === "scanning" && (
+          <div className="rounded-md border border-blue-200 bg-blue-50 p-2">
+            <p className="text-xs text-blue-700">Scanning the current application page...</p>
+          </div>
+        )}
+
+        {scanState === "empty" && (
+          <div className="rounded-md border border-amber-200 bg-amber-50 p-2">
+            <p className="text-xs text-amber-700">No supported form fields detected on this page.</p>
+          </div>
+        )}
+
+        {scanState === "error" && (
+          <div className="rounded-md border border-red-200 bg-red-50 p-2">
+            <p className="text-xs text-red-700">{scanError ?? "An error occurred during scanning."}</p>
+            <p className="mt-1 text-[11px] text-red-500">You can try scanning again.</p>
+          </div>
+        )}
+
+        {scanState === "success" && scanResult && (
+          <DetectedFieldsPanel
+            fields={fieldEntries}
+            provider={scanResult.provider}
+            stepLabel={scanResult.step_label}
+            pageOrigin={scanResult.page_origin}
+            onApprove={handleApprove}
+            onRevert={handleRevert}
+            onSkip={handleSkip}
+            onProposalChange={handleProposalChange}
+          />
         )}
 
         {/* Application status selector */}

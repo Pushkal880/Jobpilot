@@ -9,7 +9,9 @@ const TRACKING_PARAM_EXACT: &[&str] = &["gh_src"];
 
 fn is_tracking_param(name: &str) -> bool {
     TRACKING_PARAM_EXACT.contains(&name)
-        || TRACKING_PARAM_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+        || TRACKING_PARAM_PREFIXES
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
 }
 
 /// Remove tracking query parameters (`utm_*`, `gh_src`) from a URL, returning the
@@ -59,7 +61,10 @@ pub fn verify_official_url(url_str: &str, allowed_domains: &[&str]) -> Result<St
 
     // `Url::parse` already normalizes internationalized domains to their ASCII/punycode
     // form via IDNA, so `host_str()` below compares on the normalized representation.
-    let host = parsed.host_str().ok_or(CoreError::InvalidInput)?.to_ascii_lowercase();
+    let host = parsed
+        .host_str()
+        .ok_or(CoreError::InvalidInput)?
+        .to_ascii_lowercase();
 
     let host_allowed = allowed_domains.iter().any(|domain| {
         let domain = domain.to_ascii_lowercase();
@@ -97,13 +102,19 @@ mod tests {
 
     #[test]
     fn rejects_plain_http() {
-        let result = verify_official_url("http://company.myworkdayjobs.com/careers", &["myworkdayjobs.com"]);
+        let result = verify_official_url(
+            "http://company.myworkdayjobs.com/careers",
+            &["myworkdayjobs.com"],
+        );
         assert_eq!(result, Err(CoreError::OriginBlocked));
     }
 
     #[test]
     fn accepts_https_on_allowed_domain() {
-        let result = verify_official_url("https://company.myworkdayjobs.com/careers", &["myworkdayjobs.com"]);
+        let result = verify_official_url(
+            "https://company.myworkdayjobs.com/careers",
+            &["myworkdayjobs.com"],
+        );
         assert!(result.is_ok());
     }
 

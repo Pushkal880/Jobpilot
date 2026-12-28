@@ -1,7 +1,7 @@
 use aes_gcm::aead::{Aead, AeadCore, KeyInit, OsRng as AesOsRng, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
-use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use job_core::security::redaction::CoreError;
 use rand::RngCore;
 use secrecy::{ExposeSecret, SecretString};
@@ -40,12 +40,17 @@ pub fn hash_passphrase(passphrase: &SecretString) -> Result<String, CoreError> {
 /// details beyond what `argon2`'s constant-time comparison already provides.
 pub fn verify_passphrase(passphrase: &SecretString, stored_hash: &str) -> Result<bool, CoreError> {
     let parsed_hash = PasswordHash::new(stored_hash).map_err(|_| CoreError::CryptoFailure)?;
-    Ok(Argon2::default().verify_password(passphrase.expose_secret().as_bytes(), &parsed_hash).is_ok())
+    Ok(Argon2::default()
+        .verify_password(passphrase.expose_secret().as_bytes(), &parsed_hash)
+        .is_ok())
 }
 
 /// Derive a 32-byte Key-Encryption-Key from the master passphrase and a per-vault salt
 /// using Argon2id. The result never leaves process memory except inside `Zeroizing`.
-pub fn derive_kek(passphrase: &SecretString, salt: &[u8]) -> Result<Zeroizing<[u8; DEK_LEN]>, CoreError> {
+pub fn derive_kek(
+    passphrase: &SecretString,
+    salt: &[u8],
+) -> Result<Zeroizing<[u8; DEK_LEN]>, CoreError> {
     let argon2 = Argon2::default();
     let mut output = Zeroizing::new([0u8; DEK_LEN]);
     argon2
@@ -61,21 +66,45 @@ pub fn generate_dek() -> Zeroizing<[u8; DEK_LEN]> {
     dek
 }
 
-fn encrypt_raw(key: &[u8; DEK_LEN], plaintext: &[u8], aad: &[u8]) -> Result<EncryptedBlob, CoreError> {
+fn encrypt_raw(
+    key: &[u8; DEK_LEN],
+    plaintext: &[u8],
+    aad: &[u8],
+) -> Result<EncryptedBlob, CoreError> {
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| CoreError::CryptoFailure)?;
     let nonce = Aes256Gcm::generate_nonce(&mut AesOsRng);
-    let ciphertext =
-        cipher.encrypt(&nonce, Payload { msg: plaintext, aad }).map_err(|_| CoreError::CryptoFailure)?;
+    let ciphertext = cipher
+        .encrypt(
+            &nonce,
+            Payload {
+                msg: plaintext,
+                aad,
+            },
+        )
+        .map_err(|_| CoreError::CryptoFailure)?;
     let mut nonce_bytes = [0u8; NONCE_LEN];
     nonce_bytes.copy_from_slice(nonce.as_slice());
-    Ok(EncryptedBlob { ciphertext, nonce: nonce_bytes })
+    Ok(EncryptedBlob {
+        ciphertext,
+        nonce: nonce_bytes,
+    })
 }
 
-fn decrypt_raw(key: &[u8; DEK_LEN], blob: &EncryptedBlob, aad: &[u8]) -> Result<Zeroizing<Vec<u8>>, CoreError> {
+fn decrypt_raw(
+    key: &[u8; DEK_LEN],
+    blob: &EncryptedBlob,
+    aad: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, CoreError> {
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| CoreError::CryptoFailure)?;
     let nonce = Nonce::from_slice(&blob.nonce);
     let plaintext = cipher
-        .decrypt(nonce, Payload { msg: &blob.ciphertext, aad })
+        .decrypt(
+            nonce,
+            Payload {
+                msg: &blob.ciphertext,
+                aad,
+            },
+        )
         .map_err(|_| CoreError::CryptoFailure)?;
     Ok(Zeroizing::new(plaintext))
 }
@@ -86,7 +115,10 @@ pub fn wrap_dek(dek: &[u8; DEK_LEN], kek: &[u8; DEK_LEN]) -> Result<EncryptedBlo
 }
 
 /// Decrypt the DEK. Fails closed (no fallback path) on wrong KEK or tampered ciphertext.
-pub fn unwrap_dek(blob: &EncryptedBlob, kek: &[u8; DEK_LEN]) -> Result<Zeroizing<[u8; DEK_LEN]>, CoreError> {
+pub fn unwrap_dek(
+    blob: &EncryptedBlob,
+    kek: &[u8; DEK_LEN],
+) -> Result<Zeroizing<[u8; DEK_LEN]>, CoreError> {
     let plaintext = decrypt_raw(kek, blob, b"jobpilot-dek-wrap-v1")?;
     if plaintext.len() != DEK_LEN {
         return Err(CoreError::CryptoFailure);
@@ -108,9 +140,19 @@ pub fn encrypt_with_explicit_nonce(
 ) -> Result<EncryptedBlob, CoreError> {
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| CoreError::CryptoFailure)?;
     let nonce_ga = Nonce::from_slice(nonce);
-    let ciphertext =
-        cipher.encrypt(nonce_ga, Payload { msg: plaintext, aad }).map_err(|_| CoreError::CryptoFailure)?;
-    Ok(EncryptedBlob { ciphertext, nonce: *nonce })
+    let ciphertext = cipher
+        .encrypt(
+            nonce_ga,
+            Payload {
+                msg: plaintext,
+                aad,
+            },
+        )
+        .map_err(|_| CoreError::CryptoFailure)?;
+    Ok(EncryptedBlob {
+        ciphertext,
+        nonce: *nonce,
+    })
 }
 
 /// Deterministically derive a second, distinct nonce from a stored primary nonce, so a
@@ -127,18 +169,30 @@ pub fn derive_secondary_nonce(primary_nonce: &[u8; NONCE_LEN], context: &[u8]) -
 
 /// Encrypt arbitrary bytes under `key` with the given AAD (used by the recovery
 /// backup envelope, which encrypts a JSON payload rather than a single credential).
-pub fn encrypt_bytes(key: &[u8; DEK_LEN], plaintext: &[u8], aad: &[u8]) -> Result<EncryptedBlob, CoreError> {
+pub fn encrypt_bytes(
+    key: &[u8; DEK_LEN],
+    plaintext: &[u8],
+    aad: &[u8],
+) -> Result<EncryptedBlob, CoreError> {
     encrypt_raw(key, plaintext, aad)
 }
 
 /// Decrypt arbitrary bytes under `key` with the given AAD.
-pub fn decrypt_bytes(key: &[u8; DEK_LEN], blob: &EncryptedBlob, aad: &[u8]) -> Result<Zeroizing<Vec<u8>>, CoreError> {
+pub fn decrypt_bytes(
+    key: &[u8; DEK_LEN],
+    blob: &EncryptedBlob,
+    aad: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, CoreError> {
     decrypt_raw(key, blob, aad)
 }
 
 /// Build the AAD for a stored credential: binds the ciphertext to `credential_id`,
 /// `company_id`, and the canonical tenant origin so swapping any of these invalidates it.
-pub fn build_credential_aad(credential_id: &str, company_id: &str, canonical_tenant_origin: &str) -> Vec<u8> {
+pub fn build_credential_aad(
+    credential_id: &str,
+    company_id: &str,
+    canonical_tenant_origin: &str,
+) -> Vec<u8> {
     format!("{credential_id}|{company_id}|{canonical_tenant_origin}").into_bytes()
 }
 
@@ -219,7 +273,8 @@ mod tests {
         let secret = SecretString::from("hunter2".to_string());
         let blob = encrypt_credential(&dek, &secret, &aad).unwrap();
 
-        let wrong_aad = build_credential_aad("cred-1", "company-2", "https://acme.myworkdayjobs.com");
+        let wrong_aad =
+            build_credential_aad("cred-1", "company-2", "https://acme.myworkdayjobs.com");
         let result = decrypt_credential(&dek, &blob, &wrong_aad);
         assert_eq!(result.err(), Some(CoreError::CryptoFailure));
     }
@@ -247,10 +302,17 @@ mod tests {
         assert_ne!(primary, secondary);
 
         let username_blob = encrypt_with_explicit_nonce(&dek, b"jane", &aad, &primary).unwrap();
-        let password_blob = encrypt_with_explicit_nonce(&dek, b"hunter2", &aad, &secondary).unwrap();
+        let password_blob =
+            encrypt_with_explicit_nonce(&dek, b"hunter2", &aad, &secondary).unwrap();
 
-        assert_eq!(decrypt_raw(&dek, &username_blob, &aad).unwrap().as_slice(), b"jane");
-        assert_eq!(decrypt_raw(&dek, &password_blob, &aad).unwrap().as_slice(), b"hunter2");
+        assert_eq!(
+            decrypt_raw(&dek, &username_blob, &aad).unwrap().as_slice(),
+            b"jane"
+        );
+        assert_eq!(
+            decrypt_raw(&dek, &password_blob, &aad).unwrap().as_slice(),
+            b"hunter2"
+        );
     }
 
     #[test]

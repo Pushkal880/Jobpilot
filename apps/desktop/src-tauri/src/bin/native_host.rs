@@ -20,10 +20,21 @@ fn log_line(msg: &str) {
     eprintln!("{msg}");
     if let Some(dir) = std::env::var_os("TEMP") {
         let path = std::path::Path::new(&dir).join("jobpilot_native_host.log");
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
             let _ = writeln!(f, "[{:?}] {msg}", std::time::SystemTime::now());
         }
     }
+}
+
+fn extract_message_kind(data: &[u8]) -> String {
+    serde_json::from_slice::<serde_json::Value>(data)
+        .ok()
+        .and_then(|v| v.get("kind").and_then(|k| k.as_str()).map(String::from))
+        .unwrap_or_else(|| "unknown".to_string())
 }
 
 fn read_stdin_message() -> io::Result<Vec<u8>> {
@@ -31,7 +42,10 @@ fn read_stdin_message() -> io::Result<Vec<u8>> {
     io::stdin().read_exact(&mut header)?;
     let len = u32::from_le_bytes(header) as usize;
     if len == 0 {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "zero-length message"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "zero-length message",
+        ));
     }
     if len > MAX_MESSAGE_SIZE {
         return Err(io::Error::new(
@@ -87,14 +101,16 @@ async fn run() -> io::Result<()> {
     let handshake_msg = match read_stdin_message() {
         Ok(msg) => {
             log_line(&format!(
-                "[native_host] received handshake from Chrome ({} bytes): {}",
+                "[native_host] received handshake from Chrome ({} bytes, kind={})",
                 msg.len(),
-                String::from_utf8_lossy(&msg)
+                extract_message_kind(&msg)
             ));
             msg
         }
         Err(e) => {
-            log_line(&format!("[native_host] failed to read handshake from stdin: {e}"));
+            log_line(&format!(
+                "[native_host] failed to read handshake from stdin: {e}"
+            ));
             return Err(e);
         }
     };
@@ -128,19 +144,24 @@ async fn run() -> io::Result<()> {
     let response = match tokio::time::timeout(READ_TIMEOUT, pipe_read_frame(&mut pipe)).await {
         Ok(Ok(data)) => {
             log_line(&format!(
-                "[native_host] got handshake response ({} bytes): {}",
+                "[native_host] got handshake response ({} bytes, kind={})",
                 data.len(),
-                String::from_utf8_lossy(&data)
+                extract_message_kind(&data)
             ));
             data
         }
         Ok(Err(e)) => {
-            log_line(&format!("[native_host] pipe read error during handshake: {e}"));
+            log_line(&format!(
+                "[native_host] pipe read error during handshake: {e}"
+            ));
             return Err(e);
         }
         Err(_) => {
             log_line("[native_host] timeout waiting for handshake response");
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "handshake response timeout"));
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "handshake response timeout",
+            ));
         }
     };
 
@@ -160,7 +181,9 @@ async fn run() -> io::Result<()> {
                     }
                 }
                 Err(e) => {
-                    log_line(&format!("[native_host] stdin read error (Chrome disconnected?): {e}"));
+                    log_line(&format!(
+                        "[native_host] stdin read error (Chrome disconnected?): {e}"
+                    ));
                     break;
                 }
             }
@@ -214,7 +237,10 @@ fn main() {
         std::env::current_dir()
     ));
 
-    let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+    let rt = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
         Ok(rt) => rt,
         Err(e) => {
             log_line(&format!("[native_host] failed to build tokio runtime: {e}"));

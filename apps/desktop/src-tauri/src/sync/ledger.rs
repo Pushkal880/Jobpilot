@@ -63,7 +63,12 @@ pub async fn process_fetch_result(
             .bind(&job.employment_type)
             .bind(&job.apply_url)
             .bind(&job.source_url)
-            .bind(&serde_json::to_value(&job.officiality).unwrap().as_str().unwrap_or("unverified"))
+            .bind(
+                &serde_json::to_value(&job.officiality)
+                    .unwrap()
+                    .as_str()
+                    .unwrap_or("unverified"),
+            )
             .bind(&now)
             .bind(&id)
             .execute(pool)
@@ -71,10 +76,11 @@ pub async fn process_fetch_result(
             updated_jobs += 1;
 
             // Update delivery last_seen_at and handle reopened
-            let delivery = sqlx::query("SELECT id, state FROM job_deliveries WHERE identity_key = ?")
-                .bind(&identity_key)
-                .fetch_optional(pool)
-                .await?;
+            let delivery =
+                sqlx::query("SELECT id, state FROM job_deliveries WHERE identity_key = ?")
+                    .bind(&identity_key)
+                    .fetch_optional(pool)
+                    .await?;
             if let Some(d_row) = delivery {
                 let d_id: String = d_row.get("id");
                 let state: String = d_row.get("state");
@@ -113,7 +119,12 @@ pub async fn process_fetch_result(
             .bind(&job.employment_type)
             .bind(&job.apply_url)
             .bind(&job.source_url)
-            .bind(&serde_json::to_value(&job.officiality).unwrap().as_str().unwrap_or("unverified"))
+            .bind(
+                &serde_json::to_value(&job.officiality)
+                    .unwrap()
+                    .as_str()
+                    .unwrap_or("unverified"),
+            )
             .bind(&posted_at)
             .bind(&now)
             .bind(&now)
@@ -151,8 +162,14 @@ pub async fn process_fetch_result(
     // Atomic Pagination Guard: only mark jobs as possibly_closed if the fetch was complete
     let mut possibly_closed_jobs = 0usize;
     if result.is_complete {
-        let pages_ok = result.pages_expected.map(|pe| result.pages_succeeded >= pe).unwrap_or(false);
-        let count_ok = result.total_reported.map(|tr| result.fetched_count >= tr).unwrap_or(false);
+        let pages_ok = result
+            .pages_expected
+            .map(|pe| result.pages_succeeded >= pe)
+            .unwrap_or(false);
+        let count_ok = result
+            .total_reported
+            .map(|tr| result.fetched_count >= tr)
+            .unwrap_or(false);
 
         if pages_ok && count_ok {
             let fetched_external_ids: Vec<String> =
@@ -177,11 +194,13 @@ pub async fn process_fetch_result(
                     if state == "saved" || state == "applied" {
                         continue;
                     }
-                    sqlx::query("UPDATE job_deliveries SET state = 'closed', last_seen_at = ? WHERE id = ?")
-                        .bind(&now)
-                        .bind(&d_id)
-                        .execute(pool)
-                        .await?;
+                    sqlx::query(
+                        "UPDATE job_deliveries SET state = 'closed', last_seen_at = ? WHERE id = ?",
+                    )
+                    .bind(&now)
+                    .bind(&d_id)
+                    .execute(pool)
+                    .await?;
                     possibly_closed_jobs += 1;
                 }
             }
@@ -198,12 +217,10 @@ pub async fn process_fetch_result(
 }
 
 pub async fn mark_delivered(pool: &SqlitePool, delivery_id: &str) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "UPDATE job_deliveries SET state = 'all_open' WHERE id = ? AND state = 'new'",
-    )
-    .bind(delivery_id)
-    .execute(pool)
-    .await?;
+    sqlx::query("UPDATE job_deliveries SET state = 'all_open' WHERE id = ? AND state = 'new'")
+        .bind(delivery_id)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
@@ -264,7 +281,9 @@ mod tests {
     #[tokio::test]
     async fn new_jobs_get_delivered_state() {
         let pool = test_pool().await;
-        let cid = db::repo::ensure_company(&pool, "TestCo", "greenhouse", "https://example.com").await.unwrap();
+        let cid = db::repo::ensure_company(&pool, "TestCo", "greenhouse", "https://example.com")
+            .await
+            .unwrap();
 
         let result = FetchResult {
             jobs: vec![make_job("ext-1", Uuid::parse_str(&cid).unwrap())],
@@ -281,11 +300,15 @@ mod tests {
             "greenhouse",
             &result,
             None,
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
         assert_eq!(outcome.new_jobs, 1);
         let row = sqlx::query("SELECT state FROM job_deliveries")
-            .fetch_one(&pool).await.unwrap();
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         let state: String = row.get("state");
         assert_eq!(state, "new");
     }
@@ -293,7 +316,9 @@ mod tests {
     #[tokio::test]
     async fn incomplete_fetch_does_not_close_existing_jobs() {
         let pool = test_pool().await;
-        let cid = db::repo::ensure_company(&pool, "TestCo", "greenhouse", "https://example.com").await.unwrap();
+        let cid = db::repo::ensure_company(&pool, "TestCo", "greenhouse", "https://example.com")
+            .await
+            .unwrap();
         let company_uuid = Uuid::parse_str(&cid).unwrap();
 
         // First complete sync with jobs A and B
@@ -305,7 +330,9 @@ mod tests {
             fetched_count: 2,
             is_complete: true,
         };
-        process_fetch_result(&pool, &company_uuid, "greenhouse", &result1, None).await.unwrap();
+        process_fetch_result(&pool, &company_uuid, "greenhouse", &result1, None)
+            .await
+            .unwrap();
 
         // HTTP 429 on page 3: incomplete fetch returns only job A
         let result2 = FetchResult {
@@ -316,7 +343,9 @@ mod tests {
             fetched_count: 1,
             is_complete: false,
         };
-        let outcome = process_fetch_result(&pool, &company_uuid, "greenhouse", &result2, None).await.unwrap();
+        let outcome = process_fetch_result(&pool, &company_uuid, "greenhouse", &result2, None)
+            .await
+            .unwrap();
 
         assert!(outcome.skipped_incomplete);
         assert_eq!(outcome.possibly_closed_jobs, 0);
@@ -332,7 +361,9 @@ mod tests {
     #[tokio::test]
     async fn repeated_syncs_do_not_duplicate_new_view() {
         let pool = test_pool().await;
-        let cid = db::repo::ensure_company(&pool, "TestCo", "greenhouse", "https://example.com").await.unwrap();
+        let cid = db::repo::ensure_company(&pool, "TestCo", "greenhouse", "https://example.com")
+            .await
+            .unwrap();
         let company_uuid = Uuid::parse_str(&cid).unwrap();
 
         let result = FetchResult {
@@ -345,23 +376,37 @@ mod tests {
         };
 
         // Sync same job 3 times
-        process_fetch_result(&pool, &company_uuid, "greenhouse", &result, None).await.unwrap();
-        process_fetch_result(&pool, &company_uuid, "greenhouse", &result, None).await.unwrap();
-        process_fetch_result(&pool, &company_uuid, "greenhouse", &result, None).await.unwrap();
+        process_fetch_result(&pool, &company_uuid, "greenhouse", &result, None)
+            .await
+            .unwrap();
+        process_fetch_result(&pool, &company_uuid, "greenhouse", &result, None)
+            .await
+            .unwrap();
+        process_fetch_result(&pool, &company_uuid, "greenhouse", &result, None)
+            .await
+            .unwrap();
 
         let count: i64 = sqlx::query("SELECT COUNT(*) as cnt FROM job_deliveries")
-            .fetch_one(&pool).await.unwrap().get("cnt");
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            .get("cnt");
         assert_eq!(count, 1);
 
         let job_count: i64 = sqlx::query("SELECT COUNT(*) as cnt FROM jobs")
-            .fetch_one(&pool).await.unwrap().get("cnt");
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            .get("cnt");
         assert_eq!(job_count, 1);
     }
 
     #[tokio::test]
     async fn complete_sync_omitting_job_marks_it_closed() {
         let pool = test_pool().await;
-        let cid = db::repo::ensure_company(&pool, "TestCo", "greenhouse", "https://example.com").await.unwrap();
+        let cid = db::repo::ensure_company(&pool, "TestCo", "greenhouse", "https://example.com")
+            .await
+            .unwrap();
         let company_uuid = Uuid::parse_str(&cid).unwrap();
 
         // Initial: jobs A, B
@@ -373,7 +418,9 @@ mod tests {
             fetched_count: 2,
             is_complete: true,
         };
-        process_fetch_result(&pool, &company_uuid, "greenhouse", &result1, None).await.unwrap();
+        process_fetch_result(&pool, &company_uuid, "greenhouse", &result1, None)
+            .await
+            .unwrap();
 
         // Second complete sync: only A
         let result2 = FetchResult {
@@ -384,7 +431,9 @@ mod tests {
             fetched_count: 1,
             is_complete: true,
         };
-        let outcome = process_fetch_result(&pool, &company_uuid, "greenhouse", &result2, None).await.unwrap();
+        let outcome = process_fetch_result(&pool, &company_uuid, "greenhouse", &result2, None)
+            .await
+            .unwrap();
 
         assert_eq!(outcome.possibly_closed_jobs, 1);
         let row = sqlx::query(
@@ -397,7 +446,9 @@ mod tests {
     #[tokio::test]
     async fn closed_job_reopens_when_seen_again() {
         let pool = test_pool().await;
-        let cid = db::repo::ensure_company(&pool, "TestCo", "greenhouse", "https://example.com").await.unwrap();
+        let cid = db::repo::ensure_company(&pool, "TestCo", "greenhouse", "https://example.com")
+            .await
+            .unwrap();
         let company_uuid = Uuid::parse_str(&cid).unwrap();
 
         // Initial: job A
@@ -409,7 +460,9 @@ mod tests {
             fetched_count: 1,
             is_complete: true,
         };
-        process_fetch_result(&pool, &company_uuid, "greenhouse", &result1, None).await.unwrap();
+        process_fetch_result(&pool, &company_uuid, "greenhouse", &result1, None)
+            .await
+            .unwrap();
 
         // Close A
         let result2 = FetchResult {
@@ -420,15 +473,23 @@ mod tests {
             fetched_count: 0,
             is_complete: true,
         };
-        let outcome2 = process_fetch_result(&pool, &company_uuid, "greenhouse", &result2, None).await.unwrap();
-        assert_eq!(outcome2.possibly_closed_jobs, 1, "job A should have been closed after complete empty sync");
+        let outcome2 = process_fetch_result(&pool, &company_uuid, "greenhouse", &result2, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            outcome2.possibly_closed_jobs, 1,
+            "job A should have been closed after complete empty sync"
+        );
 
         // Verify state is closed before attempting reopen
         let row = sqlx::query(
             "SELECT jd.state, jd.identity_key FROM job_deliveries jd JOIN jobs j ON j.id = jd.job_id WHERE j.external_id = 'A'"
         ).fetch_one(&pool).await.unwrap();
         let state_before: String = row.get("state");
-        assert_eq!(state_before, "closed", "job A delivery must be closed before reopen test");
+        assert_eq!(
+            state_before, "closed",
+            "job A delivery must be closed before reopen test"
+        );
 
         // A reappears
         let result3 = FetchResult {
@@ -439,7 +500,9 @@ mod tests {
             fetched_count: 1,
             is_complete: true,
         };
-        let outcome = process_fetch_result(&pool, &company_uuid, "greenhouse", &result3, None).await.unwrap();
+        let outcome = process_fetch_result(&pool, &company_uuid, "greenhouse", &result3, None)
+            .await
+            .unwrap();
         assert_eq!(outcome.reopened_jobs, 1);
 
         let row = sqlx::query(
@@ -452,7 +515,9 @@ mod tests {
     #[tokio::test]
     async fn mark_delivered_is_idempotent() {
         let pool = test_pool().await;
-        let cid = db::repo::ensure_company(&pool, "TestCo", "greenhouse", "https://example.com").await.unwrap();
+        let cid = db::repo::ensure_company(&pool, "TestCo", "greenhouse", "https://example.com")
+            .await
+            .unwrap();
         let company_uuid = Uuid::parse_str(&cid).unwrap();
 
         let result = FetchResult {
@@ -463,10 +528,15 @@ mod tests {
             fetched_count: 1,
             is_complete: true,
         };
-        process_fetch_result(&pool, &company_uuid, "greenhouse", &result, None).await.unwrap();
+        process_fetch_result(&pool, &company_uuid, "greenhouse", &result, None)
+            .await
+            .unwrap();
 
         let d_id: String = sqlx::query("SELECT id FROM job_deliveries")
-            .fetch_one(&pool).await.unwrap().get("id");
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            .get("id");
 
         mark_delivered(&pool, &d_id).await.unwrap();
         mark_delivered(&pool, &d_id).await.unwrap();
@@ -474,7 +544,10 @@ mod tests {
 
         let state: String = sqlx::query("SELECT state FROM job_deliveries WHERE id = ?")
             .bind(&d_id)
-            .fetch_one(&pool).await.unwrap().get("state");
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            .get("state");
         assert_eq!(state, "all_open");
     }
 }

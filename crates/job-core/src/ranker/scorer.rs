@@ -59,11 +59,9 @@ fn extract_skills_from_text(text: &str, aliases: &HashMap<String, String>) -> Ha
 
 fn word_boundary_match(haystack: &str, needle: &str) -> bool {
     if let Some(pos) = haystack.find(needle) {
-        let before_ok = pos == 0
-            || !haystack.as_bytes()[pos - 1].is_ascii_alphanumeric();
+        let before_ok = pos == 0 || !haystack.as_bytes()[pos - 1].is_ascii_alphanumeric();
         let end = pos + needle.len();
-        let after_ok = end >= haystack.len()
-            || !haystack.as_bytes()[end].is_ascii_alphanumeric();
+        let after_ok = end >= haystack.len() || !haystack.as_bytes()[end].is_ascii_alphanumeric();
         before_ok && after_ok
     } else {
         false
@@ -87,23 +85,36 @@ pub enum LevelBand {
 
 fn detect_level(title: &str) -> LevelBand {
     let lower = title.to_lowercase();
-    if lower.contains("intern") { return LevelBand::Intern; }
-    if lower.contains("new grad") || lower.contains("new-grad") || lower.contains("entry level") || lower.contains("entry-level") {
+    if lower.contains("intern") {
+        return LevelBand::Intern;
+    }
+    if lower.contains("new grad")
+        || lower.contains("new-grad")
+        || lower.contains("entry level")
+        || lower.contains("entry-level")
+    {
         return LevelBand::NewGrad;
     }
     if lower.contains("junior") || lower.contains("jr.") || lower.contains("jr ") {
         return LevelBand::Junior;
     }
-    if lower.contains("principal") { return LevelBand::Principal; }
-    if lower.contains("staff") { return LevelBand::Staff; }
+    if lower.contains("principal") {
+        return LevelBand::Principal;
+    }
+    if lower.contains("staff") {
+        return LevelBand::Staff;
+    }
     if lower.contains("senior") || lower.contains("sr.") || lower.contains("sr ") {
         return LevelBand::Senior;
     }
-    if lower.contains("director") { return LevelBand::Director; }
+    if lower.contains("director") {
+        return LevelBand::Director;
+    }
     if lower.contains("vp ") || lower.contains("vice president") {
         return LevelBand::Vp;
     }
-    if lower.contains("ii") || lower.contains("iii") || lower.contains(" 2") || lower.contains(" 3") {
+    if lower.contains("ii") || lower.contains("iii") || lower.contains(" 2") || lower.contains(" 3")
+    {
         return LevelBand::Mid;
     }
     LevelBand::Unknown
@@ -171,7 +182,11 @@ fn score_level(detected: &LevelBand, is_new_grad_seeking: bool) -> (f64, bool) {
         LevelBand::NewGrad if is_new_grad_seeking => (1.0, false),
         LevelBand::Junior if is_new_grad_seeking => (0.9, false),
         LevelBand::Mid if is_new_grad_seeking => (0.5, true),
-        LevelBand::Senior | LevelBand::Staff | LevelBand::Principal | LevelBand::Director | LevelBand::Vp
+        LevelBand::Senior
+        | LevelBand::Staff
+        | LevelBand::Principal
+        | LevelBand::Director
+        | LevelBand::Vp
             if is_new_grad_seeking =>
         {
             (0.0, false)
@@ -212,11 +227,17 @@ fn score_type(employment_type: &Option<String>) -> f64 {
     match employment_type.as_deref() {
         Some(t) => {
             let lower = t.to_lowercase();
-            if lower.contains("full") { 1.0 }
-            else if lower.contains("contract") { 0.6 }
-            else if lower.contains("intern") { 0.8 }
-            else if lower.contains("part") { 0.4 }
-            else { 0.5 }
+            if lower.contains("full") {
+                1.0
+            } else if lower.contains("contract") {
+                0.6
+            } else if lower.contains("intern") {
+                0.8
+            } else if lower.contains("part") {
+                0.4
+            } else {
+                0.5
+            }
         }
         None => 0.5,
     }
@@ -233,18 +254,22 @@ fn score_official(job: &NormalizedJob) -> f64 {
 
 fn score_recency(job: &NormalizedJob) -> f64 {
     let age_days = (chrono::Utc::now() - job.first_seen_at).num_days();
-    if age_days <= 1 { 1.0 }
-    else if age_days <= 3 { 0.8 }
-    else if age_days <= 7 { 0.6 }
-    else if age_days <= 14 { 0.4 }
-    else if age_days <= 30 { 0.2 }
-    else { 0.1 }
+    if age_days <= 1 {
+        1.0
+    } else if age_days <= 3 {
+        0.8
+    } else if age_days <= 7 {
+        0.6
+    } else if age_days <= 14 {
+        0.4
+    } else if age_days <= 30 {
+        0.2
+    } else {
+        0.1
+    }
 }
 
-fn citizenship_penalty(
-    job: &NormalizedJob,
-    profile: &CandidateProfile,
-) -> f64 {
+fn citizenship_penalty(job: &NormalizedJob, profile: &CandidateProfile) -> f64 {
     if profile.work_authorization.requires_sponsorship {
         let desc_lower = job.description.to_lowercase();
         if desc_lower.contains("no sponsorship")
@@ -310,16 +335,19 @@ pub fn score_job(job: &NormalizedJob, profile: &CandidateProfile) -> MatchBreakd
 
     let (skills_raw, matched_skills, missing_skills) = score_skills(&job_skills, &profile_skills);
     let role_family = resolve_role_family(&job.title, &aliases.role_families);
-    let role_raw = score_role(&role_family, &profile.preferences.desired_titles, &aliases.role_families);
+    let role_raw = score_role(
+        &role_family,
+        &profile.preferences.desired_titles,
+        &aliases.role_families,
+    );
     let detected_level = detect_level(&job.title);
-    let is_new_grad_seeking = profile
-        .preferences
-        .desired_titles
-        .iter()
-        .any(|t| {
-            let l = t.to_lowercase();
-            l.contains("new grad") || l.contains("entry") || l.contains("junior") || l.contains("intern")
-        });
+    let is_new_grad_seeking = profile.preferences.desired_titles.iter().any(|t| {
+        let l = t.to_lowercase();
+        l.contains("new grad")
+            || l.contains("entry")
+            || l.contains("junior")
+            || l.contains("intern")
+    });
     let (level_raw, is_stretch) = score_level(&detected_level, is_new_grad_seeking);
 
     let (location_raw, location_penalty) = score_location(
@@ -396,8 +424,7 @@ mod tests {
     use super::*;
     use crate::models::job::{AtsKind, OfficialityStatus};
     use crate::models::profile::{
-        CandidateProfile, DocumentRef, Experience, JobPreferences, ReviewStatus,
-        WorkAuthorization,
+        CandidateProfile, DocumentRef, Experience, JobPreferences, ReviewStatus, WorkAuthorization,
     };
     use chrono::Utc;
     use uuid::Uuid;
@@ -554,10 +581,12 @@ mod tests {
         );
         let result = score_job(&job, &profile);
         assert!(result.penalties > 0.0);
-        assert!(result
-            .match_reasons
-            .iter()
-            .any(|r| r.contains("authorization")));
+        assert!(
+            result
+                .match_reasons
+                .iter()
+                .any(|r| r.contains("authorization"))
+        );
     }
 
     #[test]
@@ -579,10 +608,7 @@ mod tests {
     #[test]
     fn resume_variant_recommendation_picks_matching() {
         let profile = test_profile();
-        let job = test_job(
-            "Rust Backend Engineer",
-            "Deep Rust experience required.",
-        );
+        let job = test_job("Rust Backend Engineer", "Deep Rust experience required.");
         let result = score_job(&job, &profile);
         assert_eq!(
             result.recommended_resume_variant,
@@ -593,9 +619,15 @@ mod tests {
     #[test]
     fn detect_level_identifies_bands() {
         assert_eq!(detect_level("Senior Software Engineer"), LevelBand::Senior);
-        assert_eq!(detect_level("Software Engineering Intern"), LevelBand::Intern);
+        assert_eq!(
+            detect_level("Software Engineering Intern"),
+            LevelBand::Intern
+        );
         assert_eq!(detect_level("Staff Engineer"), LevelBand::Staff);
-        assert_eq!(detect_level("New Grad Software Engineer"), LevelBand::NewGrad);
+        assert_eq!(
+            detect_level("New Grad Software Engineer"),
+            LevelBand::NewGrad
+        );
         assert_eq!(detect_level("Software Engineer II"), LevelBand::Mid);
     }
 }

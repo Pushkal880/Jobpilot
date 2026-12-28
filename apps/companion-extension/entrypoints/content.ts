@@ -518,6 +518,7 @@ export default defineContentScript({
         const fields = scanFormFields();
         bgPort.postMessage({
           kind: "scan_result",
+          scan_request_id: msg.scan_request_id ?? "",
           page_origin: location.origin,
           page_url: location.href,
           provider,

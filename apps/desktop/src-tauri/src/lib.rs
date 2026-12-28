@@ -10,26 +10,28 @@ use state::AppState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let pool = tauri::async_runtime::block_on(db::init_pool()).expect("database must initialize on startup");
+    let pool = tauri::async_runtime::block_on(db::init_pool())
+        .expect("database must initialize on startup");
     let has_user = tauri::async_runtime::block_on(db::repo::get_user(&pool))
         .expect("querying local_users must not fail on startup")
         .is_some();
     let app_state = tauri::async_runtime::block_on(AppState::new(pool, has_user));
 
     // Start the Named Pipe server for Chrome Native Messaging bridge (Phase 4).
-    // Set the allowed extension ID from the registered native host manifest.
-    // TODO: persist this in the database so the user can change it from the UI.
-    tauri::async_runtime::block_on(async {
-        let mut guard = app_state.pipe_server.allowed_extension_id.write().await;
-        *guard = Some("iodddnddnkebhppbonookbmjjcplhkdm".to_string());
-    });
+    // The allowed extension ID is set via the Companion tab's UI calling
+    // companion_set_extension_id. It must match the actual Chrome extension ID
+    // shown at chrome://extensions and the allowed_origins in the native host
+    // manifest registered via register-native-host.ps1.
     native_host::pipe_server::start_pipe_server(app_state.pipe_server.clone());
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
             commands::auth::auth_status,

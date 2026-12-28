@@ -1,26 +1,20 @@
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::windows::named_pipe::{PipeMode, ServerOptions};
-use tokio::sync::{broadcast, RwLock};
+use tokio::sync::{RwLock, broadcast};
 
 use super::protocol::*;
 
-/// Shared state for the pipe server, accessible from Tauri commands.
 #[derive(Clone)]
 pub struct PipeServerState {
-    /// The allowed Chrome Extension ID. Set after the user loads the extension and
-    /// provides the ID. Until set, all handshakes are rejected.
     pub allowed_extension_id: Arc<RwLock<Option<String>>>,
-    /// Active session token issued after a successful handshake. Only one companion
-    /// session at a time.
+    pub pending_request_id: Arc<RwLock<Option<String>>>,
     pub active_session_token: Arc<RwLock<Option<String>>>,
-    /// Channel for sending commands from Tauri to the connected companion.
     pub outbound_tx: broadcast::Sender<String>,
-    /// Channel for receiving messages from the companion in Tauri commands.
     pub inbound_tx: tokio::sync::mpsc::Sender<String>,
     pub inbound_rx: Arc<tokio::sync::Mutex<tokio::sync::mpsc::Receiver<String>>>,
-    /// Whether user has confirmed the companion connection in the Tauri UI.
     pub user_confirmed: Arc<RwLock<bool>>,
+    pub connection_cancelled: Arc<RwLock<bool>>,
 }
 
 impl PipeServerState {
@@ -29,16 +23,33 @@ impl PipeServerState {
         let (inbound_tx, inbound_rx) = tokio::sync::mpsc::channel(64);
         Self {
             allowed_extension_id: Arc::new(RwLock::new(None)),
+            pending_request_id: Arc::new(RwLock::new(None)),
             active_session_token: Arc::new(RwLock::new(None)),
             outbound_tx,
             inbound_tx,
             inbound_rx: Arc::new(tokio::sync::Mutex::new(inbound_rx)),
             user_confirmed: Arc::new(RwLock::new(false)),
+            connection_cancelled: Arc::new(RwLock::new(false)),
         }
+    }
+
+    pub async fn revoke_companion(&self) {
+        let abort = AbortCommand::new("session revoked");
+        let _ = self
+            .outbound_tx
+            .send(serde_json::to_string(&abort).unwrap());
+
+        // Consistent lock order: pending → active → confirmed → cancelled
+        *self.pending_request_id.write().await = None;
+        *self.active_session_token.write().await = None;
+        *self.user_confirmed.write().await = false;
+        *self.connection_cancelled.write().await = true;
     }
 }
 
-async fn read_frame(pipe: &mut tokio::net::windows::named_pipe::NamedPipeServer) -> Result<Vec<u8>, std::io::Error> {
+async fn read_frame(
+    pipe: &mut tokio::net::windows::named_pipe::NamedPipeServer,
+) -> Result<Vec<u8>, std::io::Error> {
     let mut header = [0u8; 4];
     pipe.read_exact(&mut header).await?;
     let len = decode_native_message_length(&header);
@@ -63,33 +74,24 @@ async fn write_frame(
     Ok(())
 }
 
-fn validate_handshake(
-    req: &HandshakeRequest,
-    allowed_id: &str,
-) -> HandshakeResponse {
+fn validate_handshake(req: &HandshakeRequest, allowed_id: &str) -> HandshakeResponse {
     if req.protocol_version != PROTOCOL_VERSION {
-        return HandshakeResponse {
-            accepted: false,
-            session_token: None,
-            error: Some(format!(
-                "unsupported protocol version: expected {}, got {}",
-                PROTOCOL_VERSION, req.protocol_version
-            )),
-        };
+        return HandshakeResponse::rejected(format!(
+            "unsupported protocol version: expected {}, got {}",
+            PROTOCOL_VERSION, req.protocol_version
+        ));
     }
     if req.extension_id != allowed_id {
-        return HandshakeResponse {
-            accepted: false,
-            session_token: None,
-            error: Some("extension ID mismatch".to_string()),
-        };
+        return HandshakeResponse::rejected("extension ID mismatch".to_string());
     }
-    let token = uuid::Uuid::new_v4().to_string();
-    HandshakeResponse {
-        accepted: true,
-        session_token: Some(token),
-        error: None,
-    }
+    HandshakeResponse::accepted()
+}
+
+async fn cleanup_state(state: &PipeServerState) {
+    *state.pending_request_id.write().await = None;
+    *state.active_session_token.write().await = None;
+    *state.user_confirmed.write().await = false;
+    *state.connection_cancelled.write().await = false;
 }
 
 async fn handle_connection(
@@ -97,6 +99,11 @@ async fn handle_connection(
     state: PipeServerState,
 ) {
     eprintln!("[pipe_server] handle_connection started, waiting for handshake frame");
+
+    // Reset connection_cancelled for this new connection
+    *state.connection_cancelled.write().await = false;
+
+    // --- Stage 1: Read and validate handshake ---
 
     let body = match read_frame(&mut pipe).await {
         Ok(b) => {
@@ -119,11 +126,7 @@ async fn handle_connection(
 
     if envelope.kind != "handshake" {
         eprintln!("[pipe_server] expected handshake, got: {}", envelope.kind);
-        let resp = HandshakeResponse {
-            accepted: false,
-            session_token: None,
-            error: Some("expected handshake as first message".to_string()),
-        };
+        let resp = HandshakeResponse::rejected("expected handshake as first message".to_string());
         let _ = write_frame(&mut pipe, &serde_json::to_vec(&resp).unwrap()).await;
         return;
     }
@@ -136,7 +139,10 @@ async fn handle_connection(
         }
     };
 
-    eprintln!("[pipe_server] handshake from extension_id={}", handshake.extension_id);
+    eprintln!(
+        "[pipe_server] handshake from extension_id={}",
+        handshake.extension_id
+    );
 
     let allowed_id = {
         let guard = state.allowed_extension_id.read().await;
@@ -144,11 +150,7 @@ async fn handle_connection(
     };
     let Some(allowed_id) = allowed_id else {
         eprintln!("[pipe_server] rejecting: no extension ID configured yet");
-        let resp = HandshakeResponse {
-            accepted: false,
-            session_token: None,
-            error: Some("no extension ID configured yet — load the extension first".to_string()),
-        };
+        let resp = HandshakeResponse::rejected("no extension ID configured yet".to_string());
         let _ = write_frame(&mut pipe, &serde_json::to_vec(&resp).unwrap()).await;
         return;
     };
@@ -165,44 +167,76 @@ async fn handle_connection(
         return;
     }
 
-    let session_token = resp.session_token.unwrap();
+    // --- Stage 2: Pending approval ---
+    // Handshake accepted with null session_token. Create a pending request and
+    // wait for the Tauri UI to approve.
 
-    let confirmed = {
-        let guard = state.user_confirmed.read().await;
-        *guard
-    };
-    if !confirmed {
-        {
-            let mut guard = state.active_session_token.write().await;
-            *guard = Some(session_token.clone());
+    let pending_id = uuid::Uuid::new_v4().to_string();
+    {
+        // Clear any stale state before setting up the new pending request
+        *state.active_session_token.write().await = None;
+        *state.user_confirmed.write().await = false;
+        *state.pending_request_id.write().await = Some(pending_id.clone());
+    }
+
+    eprintln!("[pipe_server] waiting for user confirmation (up to 60s)");
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+    let approved = loop {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+
+        if *state.connection_cancelled.read().await {
+            eprintln!("[pipe_server] connection cancelled by revoke");
+            let abort = AbortCommand::new("connection rejected");
+            let _ = write_frame(&mut pipe, &serde_json::to_vec(&abort).unwrap()).await;
+            cleanup_state(&state).await;
+            return;
         }
-        eprintln!("[pipe_server] waiting for user confirmation (up to 60s)");
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
-        loop {
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-            if tokio::time::Instant::now() > deadline {
-                let abort = serde_json::to_vec(&AbortCommand {
-                    reason: "connection confirmation timed out".to_string(),
-                })
-                .unwrap();
-                let _ = write_frame(&mut pipe, &abort).await;
-                let mut guard = state.active_session_token.write().await;
-                *guard = None;
-                eprintln!("[pipe_server] user confirmation timed out");
+
+        if tokio::time::Instant::now() > deadline {
+            eprintln!("[pipe_server] user confirmation timed out");
+            let abort = AbortCommand::new("connection confirmation timed out");
+            let _ = write_frame(&mut pipe, &serde_json::to_vec(&abort).unwrap()).await;
+            cleanup_state(&state).await;
+            return;
+        }
+
+        if *state.user_confirmed.read().await {
+            // Verify pending request is still current (no stale approval)
+            let current_pending = state.pending_request_id.read().await.clone();
+            if current_pending.as_deref() != Some(&pending_id) {
+                eprintln!("[pipe_server] stale approval detected, aborting");
+                let abort = AbortCommand::new("stale approval");
+                let _ = write_frame(&mut pipe, &serde_json::to_vec(&abort).unwrap()).await;
+                cleanup_state(&state).await;
                 return;
             }
-            let guard = state.user_confirmed.read().await;
-            if *guard {
-                break;
-            }
+            break true;
         }
+    };
+
+    if !approved {
+        cleanup_state(&state).await;
+        return;
     }
 
+    // --- Stage 3: Issue session capability ---
+
+    let session_token = uuid::Uuid::new_v4().to_string();
     {
-        let mut guard = state.active_session_token.write().await;
-        *guard = Some(session_token.clone());
+        *state.pending_request_id.write().await = None; // consume pending
+        *state.active_session_token.write().await = Some(session_token.clone());
+    }
+
+    let ready = SessionReady::new(session_token.clone());
+    let ready_bytes = serde_json::to_vec(&ready).unwrap();
+    if write_frame(&mut pipe, &ready_bytes).await.is_err() {
+        eprintln!("[pipe_server] failed to write session_ready");
+        cleanup_state(&state).await;
+        return;
     }
     eprintln!("[pipe_server] session active, entering relay loop");
+
+    // --- Stage 4: Message relay loop ---
 
     let mut outbound_rx = state.outbound_tx.subscribe();
 
@@ -252,21 +286,11 @@ async fn handle_connection(
         }
     }
 
-    {
-        let mut guard = state.active_session_token.write().await;
-        *guard = None;
-    }
-    {
-        let mut guard = state.user_confirmed.write().await;
-        *guard = false;
-    }
+    // --- Stage 5: Cleanup ---
+    cleanup_state(&state).await;
     eprintln!("[pipe_server] companion disconnected");
 }
 
-/// Start the Named Pipe server as a background task. Handles one connection at a
-/// time (the blueprint specifies only one companion session). Uses
-/// `tauri::async_runtime::spawn` (not `tokio::spawn`) because this is called from
-/// `run()` outside any `block_on` context.
 pub fn start_pipe_server(state: PipeServerState) {
     tauri::async_runtime::spawn(async move {
         eprintln!("[pipe_server] starting, will listen on {PIPE_NAME}");
@@ -311,6 +335,7 @@ mod tests {
         };
         let resp = validate_handshake(&req, "abc");
         assert!(!resp.accepted);
+        assert_eq!(resp.kind, "handshake_response");
         assert!(resp.error.unwrap().contains("unsupported protocol version"));
     }
 
@@ -322,11 +347,12 @@ mod tests {
         };
         let resp = validate_handshake(&req, "correct_id");
         assert!(!resp.accepted);
+        assert_eq!(resp.kind, "handshake_response");
         assert!(resp.error.unwrap().contains("extension ID mismatch"));
     }
 
     #[test]
-    fn handshake_accepts_correct_credentials() {
+    fn handshake_accepts_correct_credentials_without_token() {
         let ext_id = "abcdefghijklmnopabcdefghijklmnop";
         let req = HandshakeRequest {
             protocol_version: PROTOCOL_VERSION.to_string(),
@@ -334,18 +360,48 @@ mod tests {
         };
         let resp = validate_handshake(&req, ext_id);
         assert!(resp.accepted);
-        assert!(resp.session_token.is_some());
+        assert_eq!(resp.kind, "handshake_response");
+        assert!(
+            resp.session_token.is_none(),
+            "session token must NOT be issued before user approval"
+        );
         assert!(resp.error.is_none());
     }
 
     #[test]
     fn pipe_server_state_initializes() {
         let state = PipeServerState::new();
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
         rt.block_on(async {
             assert!(state.allowed_extension_id.read().await.is_none());
+            assert!(state.pending_request_id.read().await.is_none());
             assert!(state.active_session_token.read().await.is_none());
             assert!(!*state.user_confirmed.read().await);
+            assert!(!*state.connection_cancelled.read().await);
+        });
+    }
+
+    #[test]
+    fn revoke_companion_clears_all_state() {
+        let state = PipeServerState::new();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            *state.pending_request_id.write().await = Some("req1".to_string());
+            *state.active_session_token.write().await = Some("tok1".to_string());
+            *state.user_confirmed.write().await = true;
+
+            state.revoke_companion().await;
+
+            assert!(state.pending_request_id.read().await.is_none());
+            assert!(state.active_session_token.read().await.is_none());
+            assert!(!*state.user_confirmed.read().await);
+            assert!(*state.connection_cancelled.read().await);
         });
     }
 }

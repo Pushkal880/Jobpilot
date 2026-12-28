@@ -206,6 +206,15 @@ export interface OpenDockResult {
   session: DockSessionInfo | null;
 }
 
+// --- Companion (commands::companion) ---
+
+export interface CompanionStatus {
+  configured: boolean;
+  connected: boolean;
+  extension_id: string | null;
+  pending_confirmation: boolean;
+}
+
 export const APPLICATION_STATUSES = [
   "in_progress",
   "submitted",
@@ -215,3 +224,80 @@ export const APPLICATION_STATUSES = [
   "withdrawn",
 ] as const;
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
+
+// --- Field Scanning (Phase 4) ---
+
+export interface BoundingBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ScannedField {
+  stable_id: string;
+  label: string;
+  field_type: string;
+  data_automation_id: string | null;
+  aria_role: string | null;
+  current_value: string;
+  bounding_box: BoundingBox | null;
+  is_sensitive: boolean;
+  is_file_input: boolean;
+  is_submit: boolean;
+}
+
+export interface ScanResult {
+  kind: "scan_result";
+  scan_request_id: string;
+  page_origin: string;
+  page_url: string;
+  provider: string;
+  step_label: string | null;
+  fields: ScannedField[];
+}
+
+export interface FieldWriteResult {
+  kind: "field_write_result";
+  stable_id: string;
+  success: boolean;
+  final_value: string;
+  error: string | null;
+}
+
+export interface FieldRevertResult {
+  kind: "field_revert_result";
+  stable_id: string;
+  success: boolean;
+  error: string | null;
+}
+
+export type InboundCompanionMessage = ScanResult | FieldWriteResult | FieldRevertResult;
+
+export function parseCompanionMessage(json: string): InboundCompanionMessage | null {
+  try {
+    const obj = JSON.parse(json);
+    if (typeof obj !== "object" || obj === null || typeof obj.kind !== "string") return null;
+    if (obj.kind === "scan_result") {
+      if (
+        typeof obj.scan_request_id !== "string" ||
+        typeof obj.page_origin !== "string" ||
+        typeof obj.page_url !== "string" ||
+        typeof obj.provider !== "string" ||
+        !Array.isArray(obj.fields)
+      ) return null;
+      return obj as ScanResult;
+    }
+    if (obj.kind === "field_write_result") {
+      if (typeof obj.stable_id !== "string" || typeof obj.success !== "boolean") return null;
+      return obj as FieldWriteResult;
+    }
+    if (obj.kind === "field_revert_result") {
+      if (typeof obj.stable_id !== "string" || typeof obj.success !== "boolean") return null;
+      return obj as FieldRevertResult;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}

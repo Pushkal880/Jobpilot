@@ -29,7 +29,11 @@ pub struct VaultSession {
 
 impl VaultSession {
     pub fn new(state: VaultState) -> Self {
-        Self { state, dek: None, last_activity: Instant::now() }
+        Self {
+            state,
+            dek: None,
+            last_activity: Instant::now(),
+        }
     }
 
     pub fn state(&self) -> VaultState {
